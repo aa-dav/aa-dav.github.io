@@ -172,10 +172,10 @@ export function buildSectorMesh(level, sectorIndex, texturePack) {
 
     const nx = (orientation * -dz) / length;
     const nz = (orientation * dx) / length;
-    const material = level.getWallMaterial(sector, edgeIndex);
     const sections = level.getWallSections(sectorIndex, edgeIndex);
 
     for (const section of sections) {
+      const material = level.getWallMaterial(sector, edgeIndex, section.part || 'main');
       addWallSection(
         vertices,
         a.x,

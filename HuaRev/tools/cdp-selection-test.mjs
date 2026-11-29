@@ -5,6 +5,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { MINIMAL_LEVEL } from './test-level.mjs';
 
 const endpoint = process.env.CDP_ENDPOINT || 'http://127.0.0.1:9223';
 const screenshotDir = process.argv[2] ? resolve(process.argv[2]) : null;
@@ -106,6 +107,8 @@ async function main() {
     if (await getValue('Boolean(window.__HUAREV__?.ready)')) break;
   }
   check('ready', await getValue('window.__HUAREV__.ready'));
+  await getValue(`window.__HUAREV__.loadLevelData(${JSON.stringify(MINIMAL_LEVEL)})`);
+  await delay(250);
 
   await key('NumpadEnter', 'Enter', 13);
   await delay(350);

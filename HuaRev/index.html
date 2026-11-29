@@ -44,6 +44,7 @@
       <div id="perf" class="hud-panel">
         <div><strong id="fps">--</strong> FPS</div>
         <div><span id="draw-calls">--</span> DRAWS / <span id="triangle-count">--</span> TRI</div>
+        <div><span id="sector-draws">--</span> SECT / <span id="portal-draws">--</span> PORT / <span id="culled-portals">--</span> CULL / <span id="query-draws">--</span> Q</div>
         <div><span id="player-pos">X --  Y --  Z --</span></div>
       </div>
     </div>
@@ -69,6 +70,7 @@
         <div class="editor-help">
           <b>ЛКМ</b> — вершина / рамка выделения<br>
           <b>SHIFT + РАМКА</b> — объединить выделение<br>
+          <b>INSERT</b> — вставить точку в линию<br>
           <b>ENTER</b> — завершить · <b>BACKSPACE</b> — убрать<br>
           <b>ПКМ / СКМ</b> — панорама · <b>КОЛЕСО</b> — масштаб<br>
           <b>NUM ENTER</b> — назад в 3D
@@ -103,6 +105,14 @@
           <div class="field">
             <label for="wall-texture-input">Стены</label>
             <select id="wall-texture-input"></select>
+          </div>
+          <div class="field">
+            <label for="wall-upper-texture-input">Над дверью</label>
+            <select id="wall-upper-texture-input"></select>
+          </div>
+          <div class="field">
+            <label for="wall-lower-texture-input">Под дверью</label>
+            <select id="wall-lower-texture-input"></select>
           </div>
         </div>
         <div class="inspector-actions">

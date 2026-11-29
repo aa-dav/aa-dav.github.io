@@ -7,7 +7,8 @@ import {
 } from './geometry.js';
 
 const MAX_PORTAL_DEPTH = 8;
-const PORTAL_ROOT_DISTANCE = 0.75;
+const PORTAL_ROOT_DISTANCE = 2.5;
+const PORTAL_CONSERVATIVE_DISTANCE = 8.0;
 const PORTAL_ROOT_MARGIN = 0.2;
 
 const MAIN_VERTEX_SHADER = `#version 300 es
@@ -163,12 +164,20 @@ export class Renderer {
 
     this.sectorMeshes = [];
     this.portalMeshes = [];
+    this.portalQueryStates = [];
+    this.lastQueryPose = null;
+    this.refreshPortalQueries = true;
+    this.conservativePortalDraw = false;
+    this.dynamicOccludersDirty = false;
     this.stats = {
       drawCalls: 0,
+      sceneDraws: 0,
       triangles: 0,
       sectors: 0,
       roots: 0,
       portals: 0,
+      culledPortals: 0,
+      portalQueries: 0,
       maxPortalDepth: 0,
     };
     this.width = 1;
@@ -288,6 +297,15 @@ export class Renderer {
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
       return { vao, buffer, count: quad.vertexCount, portalIndex: portal.index };
     });
+
+    this.portalQueryStates = level.portals.map(() => ({
+      query: gl.createQuery(),
+      pending: false,
+      visible: null,
+      queriedThisFrame: false,
+    }));
+    this.lastQueryPose = null;
+    this.refreshPortalQueries = true;
   }
 
   disposeMeshes() {
@@ -300,8 +318,12 @@ export class Renderer {
       gl.deleteVertexArray(mesh.vao);
       gl.deleteBuffer(mesh.buffer);
     }
+    for (const state of this.portalQueryStates) {
+      if (state.query) gl.deleteQuery(state.query);
+    }
     this.sectorMeshes = [];
     this.portalMeshes = [];
+    this.portalQueryStates = [];
   }
 
   resize(width, height, pixelRatio = 1) {
@@ -322,7 +344,31 @@ export class Renderer {
   render(camera, level, activeSectorIndex, timeSeconds = 0) {
     const gl = this.gl;
     if (this.contextLost) return;
-    this.stats = { drawCalls: 0, triangles: 0, sectors: 0, roots: 0, portals: 0, maxPortalDepth: 0 };
+    this.stats = {
+      drawCalls: 0,
+      sceneDraws: 0,
+      triangles: 0,
+      sectors: 0,
+      roots: 0,
+      portals: 0,
+      culledPortals: 0,
+      portalQueries: 0,
+      maxPortalDepth: 0,
+    };
+    this.collectPortalQueries();
+    this.refreshPortalQueries = this.shouldRefreshPortalQueries(camera)
+      || this.dynamicOccludersDirty;
+    if (this.refreshPortalQueries) {
+      this.lastQueryPose = {
+        x: camera.position[0],
+        y: camera.position[1],
+        z: camera.position[2],
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+      };
+    }
+    this.dynamicOccludersDirty = false;
+    for (const state of this.portalQueryStates) state.queriedThisFrame = false;
 
     gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(level.fog.color[0], level.fog.color[1], level.fog.color[2], 1.0);
@@ -337,6 +383,18 @@ export class Renderer {
     gl.colorMask(true, true, true, true);
 
     const aspect = this.width / Math.max(1, this.height);
+    // Exact camera-on-portal-plane creates a degenerate near-plane clip for
+    // the large floor/ceiling/wall triangles that start on that plane: the
+    // GPU drops them and leaves huge black sectors. A sub-millimeter bias into
+    // the room the camera is looking at removes the singularity without
+    // changing the gameplay camera.
+    const renderBias = this.portalPlaneRenderBias(camera, level, activeSectorIndex);
+    const originalX = camera.position[0];
+    const originalZ = camera.position[2];
+    if (renderBias) {
+      camera.position[0] += renderBias[0];
+      camera.position[2] += renderBias[1];
+    }
     camera.updateMatrices(aspect);
 
     let rootIndex = level.findSectorIndexAt(camera.position[0], camera.position[2]);
@@ -346,7 +404,14 @@ export class Renderer {
     if (rootIndex < 0) {
       rootIndex = level.findNearestSectorIndex(camera.position[0], camera.position[2]);
     }
-    if (rootIndex < 0 || !this.sectorMeshes[rootIndex]) return;
+    if (rootIndex < 0 || !this.sectorMeshes[rootIndex]) {
+      if (renderBias) {
+        camera.position[0] = originalX;
+        camera.position[2] = originalZ;
+        camera.updateMatrices(aspect);
+      }
+      return;
+    }
 
     gl.useProgram(this.mainProgram);
     gl.uniformMatrix4fv(this.mainUniforms.u_view_proj, false, camera.viewProjectionMatrix);
@@ -365,25 +430,42 @@ export class Renderer {
     // hole. Promote both rooms touching such a portal to root passes; depth
     // testing then renders them correctly from either side of the plane.
     const rootSectors = new Set([rootIndex]);
+    let conservativeNearPortal = false;
     for (const portal of level.portals) {
-      if (!this.cameraNearPortal(portal, camera)) continue;
-      if (portal.aIndex >= 0) rootSectors.add(portal.aIndex);
-      if (portal.bIndex >= 0) rootSectors.add(portal.bIndex);
+      if (this.cameraNearPortal(portal, camera)) {
+        if (portal.aIndex >= 0) rootSectors.add(portal.aIndex);
+        if (portal.bIndex >= 0) rootSectors.add(portal.bIndex);
+      }
+      if (this.cameraNearPortal(portal, camera, PORTAL_CONSERVATIVE_DISTANCE)) {
+        conservativeNearPortal = true;
+      }
     }
+    // Near portals a newly exposed opening can be black for one frame because
+    // the previous GPU result still says "hidden". On query-refresh frames
+    // draw unconfirmed portals of the current root room conservatively. While
+    // standing inside a portal opening, extend the same safety to nested
+    // portals: both sides of the plane must stay visible.
+    this.conservativePortalDraw = conservativeNearPortal && this.refreshPortalQueries;
     this.stats.roots = rootSectors.size;
 
+    // Draw every promoted root room first. Portal recursion from one root
+    // must not write depth/color over the other root before it is rendered:
+    // exactly on a portal plane that can hide one side of the opening.
     const roots = [...rootSectors];
-    roots.forEach((sectorIndex, rootPass) => {
-      if (rootPass > 0) {
-        gl.clear(gl.STENCIL_BUFFER_BIT);
-      }
+    for (const sectorIndex of roots) {
       gl.disable(gl.STENCIL_TEST);
       gl.colorMask(true, true, true, true);
       gl.depthMask(true);
       gl.bindVertexArray(null);
-
       this.drawSectorMesh(sectorIndex);
       this.stats.sectors += 1;
+    }
+
+    for (const sectorIndex of roots) {
+      gl.clear(gl.STENCIL_BUFFER_BIT);
+      gl.disable(gl.STENCIL_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(true);
       this.renderPortals(
         level,
         camera,
@@ -393,9 +475,113 @@ export class Renderer {
         camera.viewProjectionMatrix,
         rootSectors,
       );
-    });
+    }
 
     gl.disable(gl.STENCIL_TEST);
+    gl.bindVertexArray(null);
+
+    if (renderBias) {
+      camera.position[0] = originalX;
+      camera.position[2] = originalZ;
+      camera.updateMatrices(aspect);
+    }
+  }
+
+  portalPlaneRenderBias(camera, level, activeSectorIndex) {
+    const cx = camera.position[0];
+    const cy = camera.position[1];
+    const cz = camera.position[2];
+    const forwardX = Math.sin(camera.yaw) * Math.cos(camera.pitch);
+    const forwardZ = -Math.cos(camera.yaw) * Math.cos(camera.pitch);
+
+    for (const portal of level.portals) {
+      const ex = portal.x2 - portal.x1;
+      const ez = portal.z2 - portal.z1;
+      const lengthSq = ex * ex + ez * ez;
+      if (lengthSq < 1e-8) continue;
+      const t = ((cx - portal.x1) * ex + (cz - portal.z1) * ez) / lengthSq;
+      if (t < -1e-5 || t > 1 + 1e-5) continue;
+      if (cy < portal.floorHeight - 0.05 || cy > portal.ceilingHeight + 0.05) continue;
+
+      const length = Math.sqrt(lengthSq);
+      const nx = -ez / length;
+      const nz = ex / length;
+      const signedDistance = (cx - portal.x1) * nx + (cz - portal.z1) * nz;
+      if (Math.abs(signedDistance) > 1e-4) continue;
+
+      // Push to 1 mm on the side the camera is already on. If the camera is
+      // exactly on the plane, use the look direction. This avoids teleporting
+      // across the plane while the camera jitters around the threshold.
+      let side;
+      if (Math.abs(signedDistance) > 1e-9) {
+        side = signedDistance > 0 ? 1 : -1;
+      } else {
+        let direction = forwardX * nx + forwardZ * nz;
+        if (Math.abs(direction) < 1e-4) {
+          if (activeSectorIndex === portal.aIndex) direction = -1;
+          else if (activeSectorIndex === portal.bIndex) direction = 1;
+          else direction = 1;
+        }
+        side = direction >= 0 ? 1 : -1;
+      }
+      const shift = side * 0.001 - signedDistance;
+      return [nx * shift, nz * shift];
+    }
+    return null;
+  }
+
+  /**
+   * Call from a future entity pass when a monster or other animated occluder
+   * moves, so GPU portal queries are refreshed even with a static camera.
+   */
+  markDynamicOccludersDirty() {
+    this.dynamicOccludersDirty = true;
+  }
+
+  shouldRefreshPortalQueries(camera) {
+    const pose = this.lastQueryPose;
+    if (!pose) return true;
+    const dx = camera.position[0] - pose.x;
+    const dy = camera.position[1] - pose.y;
+    const dz = camera.position[2] - pose.z;
+    const movedEnough = dx * dx + dy * dy + dz * dz > 0.05 * 0.05;
+    const rotatedEnough = Math.abs(camera.yaw - pose.yaw) > 0.008
+      || Math.abs(camera.pitch - pose.pitch) > 0.008;
+    return movedEnough || rotatedEnough;
+  }
+
+  collectPortalQueries() {
+    const gl = this.gl;
+    for (const state of this.portalQueryStates) {
+      if (!state.pending) continue;
+      if (!gl.getQueryParameter(state.query, gl.QUERY_RESULT_AVAILABLE)) continue;
+      state.visible = Boolean(gl.getQueryParameter(state.query, gl.QUERY_RESULT));
+      state.pending = false;
+    }
+  }
+
+  issuePortalQuery(portal, viewProjection) {
+    const state = this.portalQueryStates[portal.index];
+    const mesh = this.portalMeshes[portal.index];
+    if (!state || !mesh || state.pending || state.queriedThisFrame) return;
+    const gl = this.gl;
+
+    gl.disable(gl.STENCIL_TEST);
+    gl.colorMask(false, false, false, false);
+    gl.depthMask(false);
+    gl.useProgram(this.portalProgram);
+    gl.uniformMatrix4fv(this.portalUniforms.u_view_proj, false, viewProjection);
+    gl.bindVertexArray(mesh.vao);
+    gl.beginQuery(gl.ANY_SAMPLES_PASSED, state.query);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    gl.endQuery(gl.ANY_SAMPLES_PASSED);
+    state.pending = true;
+    state.queriedThisFrame = true;
+    this.stats.drawCalls += 1;
+    this.stats.portalQueries += 1;
+
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(true);
     gl.bindVertexArray(null);
   }
 
@@ -420,10 +606,32 @@ export class Renderer {
       const neighbor = level.getOtherSide(portal, sectorIndex);
       if (neighbor < 0 || path.has(neighbor)) continue;
       if (rootSectors?.has(neighbor)) continue;
-      if (!this.portalVisible(portal, viewProjection)) continue;
+      if (!this.portalInFrustum(portal, viewProjection)) {
+        this.stats.culledPortals += 1;
+        continue;
+      }
 
       const portalMesh = this.portalMeshes[portal.index];
       if (!portalMesh) continue;
+
+      const queryState = this.portalQueryStates[portal.index];
+      const previous = queryState?.visible ?? null;
+      // WebGL2 exposes occlusion results only on the next main-loop turn.
+      // Use the previous GPU pixel result even while the camera moves: a
+      // newly exposed portal may be black for one frame, but no hidden room
+      // is ever rendered just because its result is stale.
+      const conservativePortal = previous === false && depth === 0 && (
+        this.conservativePortalDraw
+        || (this.refreshPortalQueries && this.portalNearViewCenter(portal, viewProjection))
+      );
+      const shouldDraw = previous !== false || conservativePortal;
+      if (this.refreshPortalQueries || previous === null) {
+        this.issuePortalQuery(portal, viewProjection);
+      }
+      if (!shouldDraw) {
+        this.stats.culledPortals += 1;
+        continue;
+      }
 
       // Mark the portal opening with stencil value depth+1. The test requires
       // the parent sector's stencil value, so nested portals are naturally
@@ -440,6 +648,7 @@ export class Renderer {
       gl.bindVertexArray(portalMesh.vao);
       gl.drawArrays(gl.TRIANGLES, 0, portalMesh.count);
       this.stats.drawCalls += 1;
+      this.stats.sceneDraws += 1;
 
       gl.colorMask(true, true, true, true);
       gl.depthMask(true);
@@ -468,10 +677,11 @@ export class Renderer {
     gl.bindVertexArray(mesh.vao);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
     this.stats.drawCalls += 1;
+    this.stats.sceneDraws += 1;
     this.stats.triangles += mesh.triangleCount;
   }
 
-  cameraNearPortal(portal, camera) {
+  cameraNearPortal(portal, camera, distance = PORTAL_ROOT_DISTANCE) {
     const ex = portal.x2 - portal.x1;
     const ez = portal.z2 - portal.z1;
     const lengthSq = ex * ex + ez * ez;
@@ -494,13 +704,37 @@ export class Renderer {
     const nx = -ez / length;
     const nz = ex / length;
     const signedDistance = (cameraX - portal.x1) * nx + (cameraZ - portal.z1) * nz;
-    return Math.abs(signedDistance) <= PORTAL_ROOT_DISTANCE;
+    return Math.abs(signedDistance) <= distance;
   }
 
-  portalVisible(portal, viewProjection) {
+  portalNearViewCenter(portal, viewProjection, margin = 0.25) {
     const corners = portalCorners(portal);
     const clip = [0, 0, 0, 0];
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
     let anyInFront = false;
+    for (const corner of corners) {
+      mat4.transformPoint(clip, viewProjection, corner);
+      if (clip[3] <= 1e-5) continue;
+      anyInFront = true;
+      const x = clip[0] / clip[3];
+      const y = clip[1] / clip[3];
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    if (!anyInFront) return false;
+    return minX <= margin && maxX >= -margin && minY <= margin && maxY >= -margin;
+  }
+
+  portalInFrustum(portal, viewProjection) {
+    const corners = portalCorners(portal);
+    const clip = [0, 0, 0, 0];
+    let frontCount = 0;
+    let behindCount = 0;
     let allLeft = true;
     let allRight = true;
     let allTop = true;
@@ -508,8 +742,11 @@ export class Renderer {
 
     for (const corner of corners) {
       mat4.transformPoint(clip, viewProjection, corner);
-      if (clip[3] <= 1e-5) continue;
-      anyInFront = true;
+      if (clip[3] <= 1e-5) {
+        behindCount += 1;
+        continue;
+      }
+      frontCount += 1;
       const x = clip[0] / clip[3];
       const y = clip[1] / clip[3];
       if (x >= -1.04) allLeft = false;
@@ -518,7 +755,14 @@ export class Renderer {
       if (y <= 1.04) allTop = false;
     }
 
-    if (!anyInFront) return false;
+    if (frontCount === 0) return false;
+    // A wide portal very close to the camera can have one or two corners
+    // behind the eye while still covering most of the screen. Corner
+    // classification would then wrongly put all remaining corners on one
+    // side and cull the portal. Let the GPU query decide in that case.
+    if (behindCount > 0) return true;
     return !(allLeft || allRight || allTop || allBottom);
   }
+
+
 }

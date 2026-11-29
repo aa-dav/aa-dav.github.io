@@ -176,6 +176,20 @@ export class Level {
       }
       return cloneMaterial(wallFallback);
     });
+    const upperDefault = raw.wallUpperMaterial
+      ? normalizeMaterial(raw.wallUpperMaterial, wallFallback)
+      : null;
+    const lowerDefault = raw.wallLowerMaterial
+      ? normalizeMaterial(raw.wallLowerMaterial, wallFallback)
+      : null;
+    const wallUpperMaterials = Array.from({ length: polygon.length }, (_, index) => {
+      const source = Array.isArray(raw.wallUpperMaterials) ? raw.wallUpperMaterials[index] : null;
+      return normalizeMaterial(source || upperDefault || wallMaterials[index], wallMaterials[index]);
+    });
+    const wallLowerMaterials = Array.from({ length: polygon.length }, (_, index) => {
+      const source = Array.isArray(raw.wallLowerMaterials) ? raw.wallLowerMaterials[index] : null;
+      return normalizeMaterial(source || lowerDefault || wallMaterials[index], wallMaterials[index]);
+    });
 
     return {
       id,
@@ -185,6 +199,8 @@ export class Level {
       floorMaterial,
       ceilingMaterial,
       wallMaterials,
+      wallUpperMaterials,
+      wallLowerMaterials,
       polygon,
     };
   }
@@ -305,14 +321,26 @@ export class Level {
     return this.portalBySectorEdge[sectorIndex]?.[edgeIndex] || null;
   }
 
-  getWallMaterial(sector, edgeIndex) {
+  getWallMaterial(sector, edgeIndex, part = 'main') {
+    if (part === 'upper') {
+      return sector.wallUpperMaterials?.[edgeIndex]
+        || sector.wallUpperMaterials?.[0]
+        || sector.wallMaterials[edgeIndex]
+        || this.defaults.wallMaterial;
+    }
+    if (part === 'lower') {
+      return sector.wallLowerMaterials?.[edgeIndex]
+        || sector.wallLowerMaterials?.[0]
+        || sector.wallMaterials[edgeIndex]
+        || this.defaults.wallMaterial;
+    }
     return sector.wallMaterials[edgeIndex] || sector.wallMaterials[0] || this.defaults.wallMaterial;
   }
 
-  getSurfaceMaterial(sector, surface, edgeIndex = -1) {
+  getSurfaceMaterial(sector, surface, edgeIndex = -1, part = 'main') {
     if (surface === 'floor') return sector.floorMaterial;
     if (surface === 'ceiling') return sector.ceilingMaterial;
-    if (surface === 'wall') return this.getWallMaterial(sector, edgeIndex);
+    if (surface === 'wall') return this.getWallMaterial(sector, edgeIndex, part);
     return null;
   }
 
@@ -326,14 +354,14 @@ export class Level {
     if (!sector) return [];
     const portal = this.getPortalForEdge(sectorIndex, edgeIndex);
     if (!portal) {
-      return [{ floor: sector.floorHeight, ceiling: sector.ceilingHeight }];
+      return [{ floor: sector.floorHeight, ceiling: sector.ceilingHeight, part: 'main' }];
     }
     const sections = [];
     if (portal.floorHeight > sector.floorHeight + 1e-4) {
-      sections.push({ floor: sector.floorHeight, ceiling: portal.floorHeight });
+      sections.push({ floor: sector.floorHeight, ceiling: portal.floorHeight, part: 'lower' });
     }
     if (sector.ceilingHeight > portal.ceilingHeight + 1e-4) {
-      sections.push({ floor: portal.ceilingHeight, ceiling: sector.ceilingHeight });
+      sections.push({ floor: portal.ceilingHeight, ceiling: sector.ceilingHeight, part: 'upper' });
     }
     return sections;
   }
@@ -343,6 +371,9 @@ export class Level {
   }
 
   getBounds() {
+    if (this.sectors.length === 0) {
+      return { minX: 0, minZ: 0, maxX: 0, maxZ: 0 };
+    }
     let minX = Infinity;
     let minZ = Infinity;
     let maxX = -Infinity;
@@ -383,6 +414,8 @@ export class Level {
     floorMaterial,
     ceilingMaterial,
     wallMaterials,
+    wallUpperMaterials,
+    wallLowerMaterials,
     floorTexture,
     ceilingTexture,
     wallTexture,
@@ -405,6 +438,12 @@ export class Level {
       wallMaterial: fallbackWall,
       wallMaterials: Array.from({ length: points.length }, (_, index) => (
         wallMaterials?.[index] || wallMaterials?.[0] || fallbackWall
+      )),
+      wallUpperMaterials: Array.from({ length: points.length }, (_, index) => (
+        wallUpperMaterials?.[index] || wallUpperMaterials?.[0] || wallMaterials?.[index] || fallbackWall
+      )),
+      wallLowerMaterials: Array.from({ length: points.length }, (_, index) => (
+        wallLowerMaterials?.[index] || wallLowerMaterials?.[0] || wallMaterials?.[index] || fallbackWall
       )),
       polygon: points,
     }, id);
@@ -502,6 +541,64 @@ export class Level {
     return Math.abs(polygonSignedArea(sector.polygon));
   }
 
+  /**
+   * Removes zero-length edges (coincident adjacent vertices) and sectors that
+   * collapsed into a line. Wall, upper and lower material arrays stay aligned.
+   */
+  cleanupDegenerateSectors({ tolerance = 1e-4, areaEpsilon = 1e-4 } = {}) {
+    let changed = false;
+    const removedSectorIds = [];
+    const remaining = [];
+
+    for (const sector of this.sectors) {
+      let guard = sector.polygon.length * 4 + 16;
+      while (guard-- > 0) {
+        const polygon = sector.polygon;
+        const count = polygon.length;
+        if (count < 2) break;
+        let zeroEdge = -1;
+        for (let i = 0; i < count; i++) {
+          const a = polygon[i];
+          const b = polygon[(i + 1) % count];
+          if (Math.hypot(a.x - b.x, a.z - b.z) < tolerance) {
+            zeroEdge = i;
+            break;
+          }
+        }
+        if (zeroEdge < 0) break;
+
+        if (zeroEdge === count - 1) {
+          polygon.pop();
+          sector.wallMaterials.pop();
+          sector.wallUpperMaterials.pop();
+          sector.wallLowerMaterials.pop();
+        } else {
+          polygon.splice(zeroEdge + 1, 1);
+          sector.wallMaterials.splice(zeroEdge, 1);
+          sector.wallUpperMaterials.splice(zeroEdge, 1);
+          sector.wallLowerMaterials.splice(zeroEdge, 1);
+        }
+        changed = true;
+      }
+
+      if (sector.polygon.length < 3 || Math.abs(polygonSignedArea(sector.polygon)) < areaEpsilon) {
+        removedSectorIds.push(sector.id);
+        changed = true;
+        continue;
+      }
+      remaining.push(sector);
+    }
+
+    if (removedSectorIds.length > 0) {
+      this.sectors = remaining;
+      if (removedSectorIds.includes(this.player.sector)) {
+        this.player.sector = this.sectors[0]?.id || null;
+      }
+    }
+    if (changed) this.rebuildTopology();
+    return { changed, removedSectorIds };
+  }
+
   toJSON() {
     const playerSectorExists = this.getSectorById(this.player.sector);
     return {
@@ -527,6 +624,8 @@ export class Level {
         floorMaterial: cloneMaterial(sector.floorMaterial),
         ceilingMaterial: cloneMaterial(sector.ceilingMaterial),
         wallMaterials: sector.wallMaterials.map((material) => cloneMaterial(material)),
+        wallUpperMaterials: sector.wallUpperMaterials.map((material) => cloneMaterial(material)),
+        wallLowerMaterials: sector.wallLowerMaterials.map((material) => cloneMaterial(material)),
         polygon: sector.polygon.map((point) => [
           Math.round(point.x * 1000) / 1000,
           Math.round(point.z * 1000) / 1000,

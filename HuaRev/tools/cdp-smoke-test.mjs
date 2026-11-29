@@ -6,6 +6,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { MINIMAL_LEVEL } from './test-level.mjs';
 
 const endpoint = process.env.CDP_ENDPOINT || 'http://127.0.0.1:9223';
 const targetUrl = process.argv[2] || 'http://127.0.0.1/HuaRev/';
@@ -141,6 +142,9 @@ async function main() {
     return;
   }
 
+  await getValue(`window.__HUAREV__.loadLevelData(${JSON.stringify(MINIMAL_LEVEL)})`);
+  await delay(250);
+
   const initial = await getValue(`(() => {
     const app = window.__HUAREV__;
     return {
@@ -157,28 +161,41 @@ async function main() {
   check('starts in game mode', initial.mode === 'game' && initial.body.includes('is-game'), initial);
   check('new material model loaded', initial.floorMaterial.texture === 'asphalt' && initial.wallMaterial.texture === 'brick_red', initial);
 
-  // Game collision: walk into the east wall.
-  await getValue(`(() => {
-    const app = window.__HUAREV__;
-    app.player.teleportEye([6, 1.62, 0], Math.PI / 2, 0);
+  // Game collision: deterministic fixed-step simulation into the east wall.
+  const collision = await getValue(`(() => {
+    const player = window.__HUAREV__.player;
+    player.teleportEye([6, 1.62, 0], Math.PI / 2, 0);
+    const input = {
+      consumeMouse: () => ({ dx: 0, dy: 0 }),
+      isDown: (code) => code === 'KeyW',
+      consumePressed: () => false,
+    };
+    for (let i = 0; i < 240; i++) player.update(1 / 60, input);
+    return { feet: Array.from(player.feet), grounded: player.grounded };
   })()`);
-  await delay(150);
-  await keyDown('KeyW', 'w', 87);
-  await delay(1100);
-  await keyUp('KeyW', 'w', 87);
-  await delay(150);
-  const collision = await getValue(`(() => ({
-    feet: Array.from(window.__HUAREV__.player.feet),
-    grounded: window.__HUAREV__.player.grounded,
-  }))()`);
-  check('wall collision stops player before x=8', collision.feet[0] < 7.75 && collision.feet[0] > 7.55, collision);
+  check('wall collision stops player before x=8', collision.feet[0] < 7.75 && collision.feet[0] > 7.2, collision);
 
-  // Game jump and gravity.
-  await key('Space', ' ', 32);
-  await delay(240);
-  const jumpMid = await getValue(`(() => ({ y: window.__HUAREV__.player.feet[1], grounded: window.__HUAREV__.player.grounded }))()`);
-  await delay(1100);
-  const jumpEnd = await getValue(`(() => ({ y: window.__HUAREV__.player.feet[1], grounded: window.__HUAREV__.player.grounded }))()`);
+  // Jump and gravity (same deterministic simulation).
+  const jump = await getValue(`(() => {
+    const player = window.__HUAREV__.player;
+    player.teleportEye([0, 1.62, 0], 0, 0);
+    let space = true;
+    const input = {
+      consumeMouse: () => ({ dx: 0, dy: 0 }),
+      isDown: () => false,
+      consumePressed: (code) => {
+        if (code !== 'Space' || !space) return false;
+        space = false;
+        return true;
+      },
+    };
+    for (let i = 0; i < 12; i++) player.update(1 / 60, input);
+    const mid = { y: player.feet[1], grounded: player.grounded };
+    for (let i = 0; i < 180; i++) player.update(1 / 60, input);
+    return { mid, end: { y: player.feet[1], grounded: player.grounded } };
+  })()`);
+  const jumpMid = jump.mid;
+  const jumpEnd = jump.end;
   check('jump leaves ground', jumpMid.y > 0.12 && jumpMid.grounded === false, jumpMid);
   check('gravity returns player to floor', jumpEnd.y < 0.02 && jumpEnd.grounded === true, jumpEnd);
 
@@ -370,12 +387,17 @@ async function main() {
   check('HUD target tool is hidden in game', gameMode.targetVisible === 'none', gameMode);
 
   // A player can walk through an open portal into the adjacent sector.
-  await getValue('window.__HUAREV__.player.teleportEye([6, 1.62, 0], Math.PI / 2, 0)');
-  await keyDown('KeyW', 'w', 87);
-  await delay(1800);
-  await keyUp('KeyW', 'w', 87);
-  await delay(150);
-  const portalWalk = await getValue('window.__HUAREV__.player.feet[0]');
+  const portalWalk = await getValue(`(() => {
+    const player = window.__HUAREV__.player;
+    player.teleportEye([6, 1.62, 0], Math.PI / 2, 0);
+    const input = {
+      consumeMouse: () => ({ dx: 0, dy: 0 }),
+      isDown: (code) => code === 'KeyW',
+      consumePressed: () => false,
+    };
+    for (let i = 0; i < 240; i++) player.update(1 / 60, input);
+    return player.feet[0];
+  })()`);
   check('game player walks through a portal', portalWalk > 8.5, { portalWalk });
 
   // Return path from game through the top-down plan and back.

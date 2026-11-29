@@ -1,5 +1,5 @@
-import { clamp, polygonSignedArea } from './math.js';
-import { cloneMaterial } from './level.js';
+import { clamp, distanceToSegmentSquared, polygonSignedArea } from './math.js';
+import { cloneMaterial, edgeKey } from './level.js';
 
 const NODE_HIT_RADIUS = 10;
 const MIN_ZOOM = 4;
@@ -72,6 +72,8 @@ export class LevelEditor {
       floorTexture: document.getElementById('floor-texture-input'),
       ceilingTexture: document.getElementById('ceiling-texture-input'),
       wallTexture: document.getElementById('wall-texture-input'),
+      wallUpperTexture: document.getElementById('wall-upper-texture-input'),
+      wallLowerTexture: document.getElementById('wall-lower-texture-input'),
       summary: document.getElementById('inspector-summary'),
       coords: document.getElementById('editor-coords'),
       status: document.getElementById('editor-status'),
@@ -211,7 +213,13 @@ export class LevelEditor {
 
   populateTextureSelects() {
     const textures = this.texturePack.manifest.textures;
-    for (const select of [this.dom.floorTexture, this.dom.ceilingTexture, this.dom.wallTexture]) {
+    for (const select of [
+      this.dom.floorTexture,
+      this.dom.ceilingTexture,
+      this.dom.wallTexture,
+      this.dom.wallUpperTexture,
+      this.dom.wallLowerTexture,
+    ]) {
       select.innerHTML = '';
       for (const texture of textures) {
         const option = document.createElement('option');
@@ -263,6 +271,8 @@ export class LevelEditor {
     this.dom.floorTexture.addEventListener('change', () => this.applyTexture('floor', this.dom.floorTexture.value));
     this.dom.ceilingTexture.addEventListener('change', () => this.applyTexture('ceiling', this.dom.ceilingTexture.value));
     this.dom.wallTexture.addEventListener('change', () => this.applyTexture('wall', this.dom.wallTexture.value));
+    this.dom.wallUpperTexture.addEventListener('change', () => this.applyTexture('wallUpper', this.dom.wallUpperTexture.value));
+    this.dom.wallLowerTexture.addEventListener('change', () => this.applyTexture('wallLower', this.dom.wallLowerTexture.value));
     this.dom.name.addEventListener('input', () => {
       const sector = this.getSingleSector();
       if (!sector || !this.dom.name.value.trim()) return;
@@ -281,6 +291,10 @@ export class LevelEditor {
         sector.ceilingMaterial.texture = value;
       } else if (surface === 'wall') {
         for (const material of sector.wallMaterials) material.texture = value;
+      } else if (surface === 'wallUpper') {
+        for (const material of sector.wallUpperMaterials) material.texture = value;
+      } else if (surface === 'wallLower') {
+        for (const material of sector.wallLowerMaterials) material.texture = value;
       }
     }
     this.markModified(`ТЕКСТУРА ИЗМЕНЕНА · СЕКТОРОВ: ${sectors.length}`);
@@ -341,7 +355,7 @@ export class LevelEditor {
           this.selectVertices([{ sectorId: sector.id, vertexIndex: node.vertexIndex }], false);
         }
         const world = this.screenToWorld(point.x, point.y);
-        this.startGroupDrag(world.x, world.z);
+        this.startGroupDrag(world.x, world.z, sector.polygon[node.vertexIndex]);
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = 'move';
         this.refreshInspector();
@@ -393,8 +407,13 @@ export class LevelEditor {
         let dx = world.x - this.drag.startWorldX;
         let dz = world.z - this.drag.startWorldZ;
         if (!event.altKey) {
-          dx = snap(dx);
-          dz = snap(dz);
+          // Snap the grabbed vertex to the visible grid instead of snapping
+          // only the mouse delta. This re-aligns points inserted into angled
+          // edges, which otherwise keep a permanent fractional offset.
+          const targetX = snap(this.drag.anchorX + dx);
+          const targetZ = snap(this.drag.anchorZ + dz);
+          dx = targetX - this.drag.anchorX;
+          dz = targetZ - this.drag.anchorZ;
         }
         this.level.moveVertices(this.drag.originals, dx, dz);
         this.markModified('ГЕОМЕТРИЯ ИЗМЕНЕНА');
@@ -427,7 +446,16 @@ export class LevelEditor {
       if (this.drag) {
         this.drag = null;
         this.canvas.style.cursor = 'crosshair';
-        this.markModified('ГЕОМЕТРИЯ ИЗМЕНЕНА');
+        const cleanup = this.level.cleanupDegenerateSectors();
+        if (cleanup.changed) {
+          this.clearSelection();
+          this.refreshInspector();
+          this.markModified(cleanup.removedSectorIds.length > 0
+            ? 'СЕКТОР ВЫРОДИЛСЯ И УДАЛЁН'
+            : 'СОВПАВШИЕ ТОЧКИ УДАЛЕНЫ');
+        } else {
+          this.markModified('ГЕОМЕТРИЯ ИЗМЕНЕНА');
+        }
       }
     };
 
@@ -477,7 +505,7 @@ export class LevelEditor {
     }
   }
 
-  startGroupDrag(startWorldX, startWorldZ) {
+  startGroupDrag(startWorldX, startWorldZ, anchorPoint) {
     const seen = new Set();
     const originals = [];
     for (const entry of this.selectedVertices.values()) {
@@ -490,7 +518,13 @@ export class LevelEditor {
         originals.push(item);
       }
     }
-    this.drag = { startWorldX, startWorldZ, originals };
+    this.drag = {
+      startWorldX,
+      startWorldZ,
+      anchorX: anchorPoint?.x ?? startWorldX,
+      anchorZ: anchorPoint?.z ?? startWorldZ,
+      originals,
+    };
   }
 
   handleMapClick(screenX, screenY, additive) {
@@ -572,6 +606,8 @@ export class LevelEditor {
     const wallMaterial = cloneMaterial(
       source?.wallMaterials?.[0] || this.level.defaults.wallMaterial,
     );
+    const wallUpperMaterial = cloneMaterial(source?.wallUpperMaterials?.[0] || wallMaterial);
+    const wallLowerMaterial = cloneMaterial(source?.wallLowerMaterials?.[0] || wallMaterial);
     const sector = this.level.createSector({
       polygon: points,
       floorHeight: source?.floorHeight ?? this.level.defaults.floorHeight,
@@ -579,6 +615,8 @@ export class LevelEditor {
       floorMaterial: cloneMaterial(source?.floorMaterial || this.level.defaults.floorMaterial),
       ceilingMaterial: cloneMaterial(source?.ceilingMaterial || this.level.defaults.ceilingMaterial),
       wallMaterials: points.map(() => cloneMaterial(wallMaterial)),
+      wallUpperMaterials: points.map(() => cloneMaterial(wallUpperMaterial)),
+      wallLowerMaterials: points.map(() => cloneMaterial(wallLowerMaterial)),
     });
     this.draftPolygon = [];
     this.selectedVertices.clear();
@@ -641,6 +679,9 @@ export class LevelEditor {
       event.preventDefault();
     } else if (event.code === 'KeyR') {
       this.setTool('polygon');
+      event.preventDefault();
+    } else if (event.code === 'Insert') {
+      this.insertPointAtMouse(event.altKey ? 0.05 : SNAP_STEP);
       event.preventDefault();
     } else if (event.code === 'Enter' && this.tool === 'polygon') {
       this.finishPolygon();
@@ -720,6 +761,10 @@ export class LevelEditor {
     this.setCommonSelect(this.dom.ceilingTexture, sectors.map((sector) => sector.ceilingMaterial.texture));
     const wallTextures = sectors.flatMap((sector) => sector.wallMaterials.map((material) => material.texture));
     this.setCommonSelect(this.dom.wallTexture, wallTextures);
+    const upperTextures = sectors.flatMap((sector) => sector.wallUpperMaterials.map((material) => material.texture));
+    const lowerTextures = sectors.flatMap((sector) => sector.wallLowerMaterials.map((material) => material.texture));
+    this.setCommonSelect(this.dom.wallUpperTexture, upperTextures);
+    this.setCommonSelect(this.dom.wallLowerTexture, lowerTextures);
   }
 
   markModified(message) {
@@ -826,9 +871,107 @@ export class LevelEditor {
     return best;
   }
 
+  findEdgeAt(screenX, screenY, threshold = 8) {
+    let best = null;
+    const thresholdSq = threshold * threshold;
+    for (let sectorIndex = 0; sectorIndex < this.level.sectors.length; sectorIndex++) {
+      const sector = this.level.sectors[sectorIndex];
+      for (let edgeIndex = 0; edgeIndex < sector.polygon.length; edgeIndex++) {
+        const a = sector.polygon[edgeIndex];
+        const b = sector.polygon[(edgeIndex + 1) % sector.polygon.length];
+        const pa = this.worldToScreen(a.x, a.z);
+        const pb = this.worldToScreen(b.x, b.z);
+        const distanceSq = distanceToSegmentSquared(screenX, screenY, pa.x, pa.y, pb.x, pb.y);
+        if (distanceSq > thresholdSq) continue;
+        if (!best || distanceSq < best.distanceSq) {
+          best = { sectorIndex, edgeIndex, distanceSq };
+        }
+      }
+    }
+    return best;
+  }
+
+  remapSelectionAfterInsert(sectorId, insertIndex) {
+    const next = new Map();
+    for (const entry of this.selectedVertices.values()) {
+      const vertexIndex = entry.sectorId === sectorId && entry.vertexIndex >= insertIndex
+        ? entry.vertexIndex + 1
+        : entry.vertexIndex;
+      next.set(this.vertexKey(entry.sectorId, vertexIndex), {
+        sectorId: entry.sectorId,
+        vertexIndex,
+      });
+    }
+    this.selectedVertices = next;
+    this.syncSelectionSnapshot();
+  }
+
+  insertPointAtMouse(snapStep = SNAP_STEP) {
+    if (this.tool !== 'select') {
+      this.setStatus('ВСТАВКА ТОЧКИ ДОСТУПНА В РЕЖИМЕ ВЫБОРА');
+      return;
+    }
+    const edge = this.findEdgeAt(this.mouse.x, this.mouse.y);
+    if (!edge) {
+      this.setStatus('НАВЕДИТЕСЬ НА ЛИНИЮ, КУДА ВСТАВИТЬ ТОЧКУ');
+      return;
+    }
+
+    const sector = this.level.sectors[edge.sectorIndex];
+    const a = sector.polygon[edge.edgeIndex];
+    const b = sector.polygon[(edge.edgeIndex + 1) % sector.polygon.length];
+    const ex = b.x - a.x;
+    const ez = b.z - a.z;
+    const length = Math.hypot(ex, ez);
+    if (length < 1e-4) return;
+
+    const world = this.screenToWorld(this.mouse.x, this.mouse.y);
+    const projection = ((world.x - a.x) * ex + (world.z - a.z) * ez) / (length * length);
+    let distance = clamp(projection, 0, 1) * length;
+    distance = Math.round(distance / snapStep) * snapStep;
+    if (distance <= 0.2 || distance >= length - 0.2) {
+      this.setStatus('ТОЧКА СЛИШКОМ БЛИЗКО К КОНЦУ ЛИНИИ');
+      return;
+    }
+
+    const point = {
+      x: a.x + (ex / length) * distance,
+      z: a.z + (ez / length) * distance,
+    };
+    const key = edgeKey(a.x, a.z, b.x, b.z);
+    const matches = [];
+    for (let sectorIndex = 0; sectorIndex < this.level.sectors.length; sectorIndex++) {
+      const candidate = this.level.sectors[sectorIndex];
+      for (let edgeIndex = 0; edgeIndex < candidate.polygon.length; edgeIndex++) {
+        const ca = candidate.polygon[edgeIndex];
+        const cb = candidate.polygon[(edgeIndex + 1) % candidate.polygon.length];
+        if (edgeKey(ca.x, ca.z, cb.x, cb.z) === key) {
+          matches.push({ sectorIndex, edgeIndex });
+        }
+      }
+    }
+    if (matches.length === 0) return;
+
+    for (const match of matches) {
+      const target = this.level.sectors[match.sectorIndex];
+      const insertIndex = match.edgeIndex + 1;
+      target.polygon.splice(insertIndex, 0, { x: point.x, z: point.z });
+      target.wallMaterials.splice(insertIndex, 0, cloneMaterial(target.wallMaterials[match.edgeIndex]));
+      target.wallUpperMaterials.splice(insertIndex, 0, cloneMaterial(target.wallUpperMaterials[match.edgeIndex]));
+      target.wallLowerMaterials.splice(insertIndex, 0, cloneMaterial(target.wallLowerMaterials[match.edgeIndex]));
+      this.remapSelectionAfterInsert(target.id, insertIndex);
+    }
+
+    this.level.rebuildTopology();
+    this.refreshInspector();
+    this.markModified('ТОЧКА ВСТАВЛЕНА В ЛИНИЮ');
+  }
+
   findHover(screenX, screenY) {
     const node = this.findNodeAt(screenX, screenY);
     if (node) return { kind: 'node', ...node };
+    const edge = this.findEdgeAt(screenX, screenY);
+    if (edge) return { kind: 'edge', ...edge };
     const world = this.screenToWorld(screenX, screenY);
     const sectorIndex = this.level.findSectorIndexAt(world.x, world.z);
     if (sectorIndex >= 0) return { kind: 'sector', sectorIndex };
@@ -1040,6 +1183,21 @@ export class LevelEditor {
       ctx.moveTo(pa.x, pa.y);
       ctx.lineTo(pb.x, pb.y);
       ctx.stroke();
+
+      if (this.hover?.kind === 'edge'
+        && this.hover.sectorIndex === sectorIndex
+        && this.hover.edgeIndex === edgeIndex) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 210, 125, 0.92)';
+        ctx.lineWidth = 4;
+        ctx.shadowColor = 'rgba(255, 210, 125, 0.65)';
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(pa.x, pa.y);
+        ctx.lineTo(pb.x, pb.y);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       if (shared) {
         // A tiny dash in the middle makes portal edges readable at low zoom.

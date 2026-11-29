@@ -31,6 +31,10 @@ const dom = {
   fps: document.getElementById('fps'),
   drawCalls: document.getElementById('draw-calls'),
   triangleCount: document.getElementById('triangle-count'),
+  sectorDraws: document.getElementById('sector-draws'),
+  portalDraws: document.getElementById('portal-draws'),
+  culledPortals: document.getElementById('culled-portals'),
+  queryDraws: document.getElementById('query-draws'),
   playerPos: document.getElementById('player-pos'),
 };
 
@@ -353,7 +357,9 @@ function handleEditorStatus(message, dirty) {
   if (!dom.sectorMeta || !state.level) return;
   const suffix = dirty ? ' · ИЗМЕНЕНО' : '';
   const active = state.level.sectors[state.activeSectorIndex] || state.level.sectors[0];
-  dom.sectorMeta.textContent = `${active.name.toUpperCase()} · ${message}${suffix}`;
+  dom.sectorMeta.textContent = active
+    ? `${active.name.toUpperCase()} · ${message}${suffix}`
+    : `${state.level.name.toUpperCase()} · ${message}${suffix}`;
 }
 
 function handleTextureEditorOpen() {
@@ -453,20 +459,25 @@ function showToast(message) {
   }, 1900);
 }
 
+function installLevelData(data) {
+  if (state.textureEditor?.isOpen()) state.textureEditor.close({ requestLock: false });
+  state.levelData = data;
+  state.level = new Level(data);
+  state.editor.setLevel(state.level);
+  state.player = new PlayerController(state.level, state.camera);
+  state.renderer.buildLevel(state.level);
+  state.activeSectorIndex = 0;
+  if (state.mode === 'game') state.player.syncCamera();
+  updateHud(true);
+  updateTargetInfo(true);
+  return state.level;
+}
+
 async function resetLevel() {
   try {
-    if (state.textureEditor?.isOpen()) state.textureEditor.close({ requestLock: false });
     const data = await fetchLevelData();
-    state.levelData = data;
-    state.level = new Level(data);
-    state.editor.setLevel(state.level);
-    state.player = new PlayerController(state.level, state.camera);
-    state.renderer.buildLevel(state.level);
-    state.activeSectorIndex = 0;
+    installLevelData(data);
     state.editor.markSaved();
-    if (state.mode === 'game') state.player.syncCamera();
-    updateHud(true);
-    updateTargetInfo(true);
   } catch (error) {
     console.error(error);
     state.editor?.setStatus(`ОШИБКА ПЕРЕЗАГРУЗКИ: ${error.message}`, false);
@@ -515,8 +526,12 @@ function updateHud(force = false) {
   const sector = state.level.sectors[state.activeSectorIndex] || state.level.sectors[0];
 
   dom.sectorName.textContent = state.level.name;
-  const portalLabel = state.level.portals.length === 1 ? '1 ПОРТАЛ' : `${state.level.portals.length} ПОРТАЛОВ`;
-  dom.sectorMeta.textContent = `${sector.name.toUpperCase()} · ПОЛ ${sector.floorHeight.toFixed(2)} / ПОТ ${sector.ceilingHeight.toFixed(2)} · ${state.level.sectors.length} СЕКТ. · ${portalLabel}`;
+  if (!sector) {
+    dom.sectorMeta.textContent = `УРОВЕНЬ ПУСТ · 0 СЕКТ. · 0 ПОРТАЛОВ`;
+  } else {
+    const portalLabel = state.level.portals.length === 1 ? '1 ПОРТАЛ' : `${state.level.portals.length} ПОРТАЛОВ`;
+    dom.sectorMeta.textContent = `${sector.name.toUpperCase()} · ПОЛ ${sector.floorHeight.toFixed(2)} / ПОТ ${sector.ceilingHeight.toFixed(2)} · ${state.level.sectors.length} СЕКТ. · ${portalLabel}`;
+  }
   dom.playerPos.textContent = `X ${camera.position[0].toFixed(2)}  Y ${camera.position[1].toFixed(2)}  Z ${camera.position[2].toFixed(2)}`;
   if (force) updateFullscreenButton();
 }
@@ -530,8 +545,12 @@ function updatePerformance(dt) {
     state.fpsTimer = 0;
     dom.fps.textContent = String(state.fps);
     const stats = state.renderer.getStats();
-    dom.drawCalls.textContent = String(stats.drawCalls);
+    dom.drawCalls.textContent = String(stats.sceneDraws);
     dom.triangleCount.textContent = String(stats.triangles);
+    dom.sectorDraws.textContent = String(stats.sectors);
+    dom.portalDraws.textContent = String(stats.portals);
+    dom.culledPortals.textContent = String(stats.culledPortals);
+    dom.queryDraws.textContent = String(stats.portalQueries);
     dom.playerPos.textContent = `X ${state.camera.position[0].toFixed(2)}  Y ${state.camera.position[1].toFixed(2)}  Z ${state.camera.position[2].toFixed(2)}`;
   }
 }
@@ -601,6 +620,7 @@ window.__HUAREV__ = {
   get stats() { return state.renderer?.getStats() || null; },
   get target() { return state.currentTarget; },
   setMode,
+  loadLevelData: installLevelData,
   toggle3DMode,
   toggleTopdown,
   openTextureEditor,

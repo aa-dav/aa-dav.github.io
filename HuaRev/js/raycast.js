@@ -3,9 +3,11 @@ import { pointInPolygon, polygonSignedArea } from './math.js';
 const HIT_EPSILON = 0.02;
 const TIE_EPSILON = 0.01;
 
-export function surfaceLabel(surface, edgeIndex = -1) {
+export function surfaceLabel(surface, edgeIndex = -1, part = 'main') {
   if (surface === 'floor') return 'ПОЛ';
   if (surface === 'ceiling') return 'ПОТОЛОК';
+  if (part === 'upper') return `СТЕНА ${edgeIndex + 1} · НАД ДВЕРЬЮ`;
+  if (part === 'lower') return `СТЕНА ${edgeIndex + 1} · ПОД ДВЕРЬЮ`;
   return `СТЕНА ${edgeIndex + 1}`;
 }
 
@@ -86,27 +88,29 @@ export function raycastSurface(level, origin, direction, maxDistance = 200) {
       if (along < -1e-5 || along > 1 + 1e-5) continue;
 
       const sections = level.getWallSections(sectorIndex, edgeIndex);
-      let insideSection = false;
+      let hitSection = null;
       for (const section of sections) {
         if (y >= section.floor - 1e-4 && y <= section.ceiling + 1e-4) {
-          insideSection = true;
+          hitSection = section;
           break;
         }
       }
-      if (!insideSection) continue;
+      if (!hitSection) continue;
+      const part = hitSection.part || 'main';
 
       consider({
         sectorIndex,
         sectorId: sector.id,
         sectorName: sector.name,
         surface: 'wall',
+        wallPart: part,
         edgeIndex,
-        material: level.getWallMaterial(sector, edgeIndex),
+        material: level.getWallMaterial(sector, edgeIndex, part),
         distance: t,
         point: [x, y, z],
         normal: [nx, 0, nz],
         frontFacing: nx * dx + nz * dz < 0,
-        label: surfaceLabel('wall', edgeIndex),
+        label: surfaceLabel('wall', edgeIndex, part),
       });
     }
   }
