@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050706">
+  <title>HuaRev — Sector Engine</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23050706'/%3E%3Cpath d='M14 46V18h8v10h20V18h8v28h-8V36H22v10z' fill='%23e8b45b'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="app">
+    <canvas id="game" tabindex="0" aria-label="Игровая сцена HuaRev"></canvas>
+    <canvas id="editor-canvas" aria-label="Редактор уровней"></canvas>
+    <div id="screen-effects"></div>
+
+    <div id="hud">
+      <header id="brand" class="hud-panel">
+        <div class="brand-line">
+          <span class="logo">HUAREV</span>
+          <span class="build">SECTOR ENGINE / v0.2</span>
+          <span id="mode-badge" class="mode-badge">ИГРА</span>
+        </div>
+        <div id="sector-name" class="sector-name">ПЕРВЫЙ КУБ</div>
+        <div id="sector-meta" class="sector-meta">ЗАГРУЗКА...</div>
+      </header>
+
+      <div id="top-actions">
+        <button id="btn-mode" type="button" title="Переключить игру и 3D-редактор">3D-РЕДАКТОР <kbd>F4</kbd></button>
+        <button id="btn-editor" type="button" title="Переключить top-down план">ПЛАН <kbd>Num ↵</kbd></button>
+        <button id="btn-fullscreen" type="button" title="Полноэкранный режим">ПОЛНЫЙ ЭКРАН <kbd>F</kbd></button>
+      </div>
+
+      <div id="crosshair" aria-hidden="true"><span class="dot"></span></div>
+      <div id="target-info" class="hud-panel"></div>
+      <div id="pointer-hint">КЛИКНИТЕ, ЧТОБЫ ЗАХВАТИТЬ МЫШЬ</div>
+
+      <div id="bottom-hints" class="hud-panel">
+        <div><b>W A S D</b> — движение &nbsp; <b>ПРОБЕЛ</b> — прыжок &nbsp; <b>SHIFT</b> — бег</div>
+        <div><b>МЫШЬ</b> — обзор &nbsp; <b>ESC</b> — освободить мышь</div>
+        <div><span class="accent">F4</span> — 3D-редактор &nbsp; <span class="accent">NUM ENTER</span> — план &nbsp; <span class="accent">F</span> — полный экран</div>
+      </div>
+
+      <div id="perf" class="hud-panel">
+        <div><strong id="fps">--</strong> FPS</div>
+        <div><span id="draw-calls">--</span> DRAWS / <span id="triangle-count">--</span> TRI</div>
+        <div><span id="player-pos">X --  Y --  Z --</span></div>
+      </div>
+    </div>
+
+    <div id="editor-ui">
+      <div id="editor-title" class="editor-title hud-panel">
+        <strong>РЕДАКТОР УРОВНЯ</strong>
+        <span>HUA REV / TOP-DOWN SECTOR MAP</span>
+      </div>
+
+      <section id="editor-tools" class="hud-panel panel" aria-label="Инструменты редактора">
+        <div class="toolbar-label">Инструмент</div>
+        <div class="tool-row">
+          <button id="tool-select" class="is-active" type="button" data-tool="select">ВЫБОР <kbd>V</kbd></button>
+          <button id="tool-polygon" type="button" data-tool="polygon">КОМНАТА <kbd>R</kbd></button>
+        </div>
+        <div class="tool-row">
+          <button id="btn-delete-sector" class="danger" type="button">УДАЛИТЬ <kbd>DEL</kbd></button>
+        </div>
+        <div class="tool-row">
+          <button id="btn-fit-view" type="button">ВЕСЬ УРОВЕНЬ</button>
+        </div>
+        <div class="editor-help">
+          <b>ЛКМ</b> — вершина / рамка выделения<br>
+          <b>SHIFT + РАМКА</b> — объединить выделение<br>
+          <b>ENTER</b> — завершить · <b>BACKSPACE</b> — убрать<br>
+          <b>ПКМ / СКМ</b> — панорама · <b>КОЛЕСО</b> — масштаб<br>
+          <b>NUM ENTER</b> — назад в 3D
+        </div>
+      </section>
+
+      <aside id="editor-inspector" class="hud-panel panel" aria-label="Свойства комнаты">
+        <h2>СВОЙСТВА СЕКТОРА</h2>
+        <div id="inspector-empty" class="empty">Сектор не выбран.<br>Кликните по комнате или её узлу на плане.</div>
+        <div id="inspector-fields" style="display:none">
+          <div id="inspector-summary" class="inspector-summary"></div>
+          <div class="field full">
+            <label for="sector-name-input">Название</label>
+            <input id="sector-name-input" type="text" maxlength="64" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="floor-height-input">Пол, м</label>
+            <input id="floor-height-input" type="number" step="0.25" value="0">
+          </div>
+          <div class="field">
+            <label for="ceiling-height-input">Потолок, м</label>
+            <input id="ceiling-height-input" type="number" step="0.25" value="4">
+          </div>
+          <div class="field">
+            <label for="floor-texture-input">Пол</label>
+            <select id="floor-texture-input"></select>
+          </div>
+          <div class="field">
+            <label for="ceiling-texture-input">Потолок</label>
+            <select id="ceiling-texture-input"></select>
+          </div>
+          <div class="field">
+            <label for="wall-texture-input">Стены</label>
+            <select id="wall-texture-input"></select>
+          </div>
+        </div>
+        <div class="inspector-actions">
+          <button id="btn-export-level" type="button">ЭКСПОРТ JSON</button>
+          <button id="btn-reset-level" type="button">СБРОС</button>
+        </div>
+      </aside>
+
+      <div id="editor-footer" class="hud-panel">
+        <div><span id="editor-coords">X 0.00 / Z 0.00</span> &nbsp;|&nbsp; <span id="editor-status">ПЛАН ЗАГРУЖЕН</span></div>
+        <div>БЕЛЫЕ ЛИНИИ — СТЕНЫ &nbsp;·&nbsp; <span style="color:#df6a55">КРАСНЫЕ ЛИНИИ — ПОРТАЛЫ</span></div>
+      </div>
+    </div>
+
+    <aside id="texture-editor" class="hud-panel panel" aria-hidden="true" aria-label="Редактор текстуры">
+      <div class="texture-editor-head">
+        <div>
+          <strong>T / ТЕКСТУРА</strong>
+          <span id="texture-target-label">ПОВЕРХНОСТЬ НЕ ВЫБРАНА</span>
+        </div>
+        <button id="btn-texture-close" type="button" title="Закрыть редактор текстуры">ESC</button>
+      </div>
+      <div class="texture-preview-wrap">
+        <img id="texture-preview" alt="Предпросмотр текстуры">
+        <div class="texture-preview-scan" aria-hidden="true"></div>
+      </div>
+      <div class="field full">
+        <label for="texture-select">Текстура</label>
+        <select id="texture-select"></select>
+      </div>
+      <div class="field">
+        <label for="texture-scale">Масштаб UV</label>
+        <input id="texture-scale" type="number" min="0.05" max="20" step="0.05" value="1">
+      </div>
+      <div class="field">
+        <label for="texture-offset-u">Смещение U</label>
+        <input id="texture-offset-u" type="number" step="0.05" value="0">
+      </div>
+      <div class="field">
+        <label for="texture-offset-v">Смещение V</label>
+        <input id="texture-offset-v" type="number" step="0.05" value="0">
+      </div>
+      <div class="field">
+        <label for="texture-rotation">Поворот, °</label>
+        <input id="texture-rotation" type="number" min="-1080" max="1080" step="1" value="0">
+      </div>
+      <div class="texture-editor-footer">
+        <button id="btn-texture-reset" type="button">СБРОС ПАРАМЕТРОВ</button>
+        <span>ИЗМЕНЕНИЯ LIVE</span>
+      </div>
+    </aside>
+
+    <div id="toast" role="status" aria-live="polite"></div>
+
+    <div id="boot">
+      <div class="boot-logo">HUAREV</div>
+      <div class="boot-sub">Sector Engine / WebGL 2.0</div>
+      <div class="boot-track"><div id="boot-fill" class="boot-fill"></div></div>
+      <div id="boot-status">ИНИЦИАЛИЗАЦИЯ...</div>
+    </div>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

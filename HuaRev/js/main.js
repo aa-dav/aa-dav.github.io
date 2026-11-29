@@ -1,0 +1,612 @@
+import { FlyCamera } from './camera.js';
+import { LevelEditor } from './editor.js';
+import { Input } from './input.js';
+import { Level, validateLevelData } from './level.js';
+import { PlayerController } from './player.js';
+import { describeHit, raycastSurface } from './raycast.js';
+import { Renderer } from './renderer.js';
+import { loadTexturePack } from './textures.js';
+import { TextureEditor } from './texture-editor.js';
+
+const LEVEL_URL = 'data/levels/first-room.json';
+const TEXTURE_PATH = 'data/textures/';
+const CAMERA_FORWARD = new Float32Array(3);
+
+const dom = {
+  canvas: document.getElementById('game'),
+  editorCanvas: document.getElementById('editor-canvas'),
+  boot: document.getElementById('boot'),
+  bootFill: document.getElementById('boot-fill'),
+  bootStatus: document.getElementById('boot-status'),
+  sectorName: document.getElementById('sector-name'),
+  sectorMeta: document.getElementById('sector-meta'),
+  modeBadge: document.getElementById('mode-badge'),
+  btnMode: document.getElementById('btn-mode'),
+  btnEditor: document.getElementById('btn-editor'),
+  btnFullscreen: document.getElementById('btn-fullscreen'),
+  bottomHints: document.getElementById('bottom-hints'),
+  pointerHint: document.getElementById('pointer-hint'),
+  targetInfo: document.getElementById('target-info'),
+  toast: document.getElementById('toast'),
+  fps: document.getElementById('fps'),
+  drawCalls: document.getElementById('draw-calls'),
+  triangleCount: document.getElementById('triangle-count'),
+  playerPos: document.getElementById('player-pos'),
+};
+
+const state = {
+  levelData: null,
+  level: null,
+  camera: null,
+  player: null,
+  renderer: null,
+  editor: null,
+  textureEditor: null,
+  input: null,
+  texturePack: null,
+  mode: 'game',
+  returnMode: 'game',
+  ready: false,
+  activeSectorIndex: 0,
+  currentTarget: null,
+  targetTimer: 0,
+  fps: 0,
+  frameCount: 0,
+  fpsTimer: 0,
+  hudTimer: 0,
+  lastFrame: 0,
+  time: 0,
+  toastHandle: 0,
+};
+
+function setBootProgress(percent, text = null) {
+  if (dom.bootFill) dom.bootFill.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+  if (text && dom.bootStatus) {
+    dom.bootStatus.textContent = text;
+    dom.bootStatus.classList.remove('is-error');
+  }
+}
+
+function showBootError(error) {
+  console.error(error);
+  if (dom.bootStatus) {
+    dom.bootStatus.textContent = `ОШИБКА ЗАПУСКА\n${error?.message || error}`;
+    dom.bootStatus.classList.add('is-error');
+  }
+  if (dom.bootFill) {
+    dom.bootFill.style.width = '100%';
+    dom.bootFill.style.background = '#d55743';
+  }
+}
+
+async function fetchLevelData() {
+  const response = await fetch(LEVEL_URL, { cache: 'no-cache' });
+  if (!response.ok) {
+    throw new Error(`Не удалось загрузить ${LEVEL_URL}: HTTP ${response.status}`);
+  }
+  const data = await response.json();
+  const validationError = validateLevelData(data);
+  if (validationError) throw new Error(validationError);
+  return data;
+}
+
+async function boot() {
+  try {
+    setBootProgress(6, 'ЧТЕНИЕ УРОВНЯ...');
+    state.levelData = await fetchLevelData();
+    setBootProgress(18, 'ПОСТРОЕНИЕ СЕКТОРОВ...');
+    state.level = new Level(state.levelData);
+
+    state.camera = new FlyCamera({
+      position: [0, 1.65, 0],
+      yaw: 0,
+      pitch: 0,
+      fov: 74,
+    });
+    state.player = new PlayerController(state.level, state.camera);
+
+    setBootProgress(24, 'ЗАГРУЗКА ТЕКСТУР 0/8...');
+    state.texturePack = await loadTexturePack(TEXTURE_PATH, (done, total, id) => {
+      const percent = 24 + (done / total) * 34;
+      setBootProgress(percent, `ЗАГРУЗКА ТЕКСТУР ${done}/${total} · ${id.toUpperCase()}`);
+    });
+
+    setBootProgress(64, 'СОЗДАНИЕ WEBGL2-РЕНДЕРЕРА...');
+    state.renderer = new Renderer(dom.canvas, state.texturePack, state.level);
+
+    setBootProgress(80, 'ИНИЦИАЛИЗАЦИЯ РЕДАКТОРОВ...');
+    state.input = new Input(dom.canvas);
+    state.editor = new LevelEditor({
+      canvas: dom.editorCanvas,
+      level: state.level,
+      camera: state.camera,
+      texturePack: state.texturePack,
+      onChanged: handleLevelChanged,
+      onReset: resetLevel,
+      onStatus: handleEditorStatus,
+    });
+    state.textureEditor = new TextureEditor({
+      texturePack: state.texturePack,
+      onChange: handleTextureChanged,
+      onOpen: handleTextureEditorOpen,
+      onClose: handleTextureEditorClose,
+    });
+
+    bindInterface();
+    resize();
+    initializeMode();
+    state.ready = true;
+    document.body.classList.add('is-ready');
+    setBootProgress(100, 'ГОТОВО');
+    dom.canvas.focus({ preventScroll: true });
+    requestAnimationFrame(frame);
+  } catch (error) {
+    showBootError(error);
+  }
+}
+
+function initializeMode() {
+  document.body.classList.remove('is-game', 'is-editor3d', 'is-topdown', 'is-texture-editing', 'is-locked');
+  document.body.classList.add('is-game');
+  state.input.setMode('game');
+  state.player.syncCamera();
+  updateModeUi();
+  updateHud(true);
+}
+
+function bindInterface() {
+  state.input.onKeyDown = handleKeyDown;
+  state.input.onLockChange = (locked) => {
+    document.body.classList.toggle('is-locked', locked);
+  };
+
+  dom.btnMode.addEventListener('click', toggle3DMode);
+  dom.btnEditor.addEventListener('click', toggleTopdown);
+  dom.btnFullscreen.addEventListener('click', toggleFullscreen);
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 80));
+  document.addEventListener('fullscreenchange', () => {
+    updateFullscreenButton();
+    resize();
+  });
+}
+
+function handleKeyDown(event) {
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.matches('input, select, textarea') || target.isContentEditable)) {
+    return;
+  }
+
+  if (state.textureEditor?.isOpen()) {
+    if (event.code === 'KeyT') {
+      event.preventDefault();
+      state.textureEditor.close({ requestLock: true });
+      return;
+    }
+    if (event.code === 'F4') {
+      event.preventDefault();
+      state.textureEditor.close({ requestLock: false });
+      toggle3DMode();
+      return;
+    }
+    if (event.code === 'NumpadEnter') {
+      event.preventDefault();
+      state.textureEditor.close({ requestLock: false });
+      toggleTopdown();
+      return;
+    }
+    return;
+  }
+
+  if (event.code === 'NumpadEnter') {
+    event.preventDefault();
+    toggleTopdown();
+    return;
+  }
+
+  if (event.code === 'F4') {
+    event.preventDefault();
+    toggle3DMode();
+    return;
+  }
+
+  if (event.code === 'KeyF' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    event.preventDefault();
+    toggleFullscreen();
+    return;
+  }
+
+  if (state.mode === 'editor3d') {
+    if (event.code === 'KeyT') {
+      event.preventDefault();
+      openTextureEditor();
+      return;
+    }
+    if (event.code === 'PageUp' || event.code === 'PageDown') {
+      event.preventDefault();
+      adjustTargetHeight(event.code === 'PageUp' ? 1 : -1);
+      return;
+    }
+  }
+
+  if (state.mode === 'topdown') {
+    state.editor.handleKeyDown(event);
+  }
+}
+
+function toggleTopdown() {
+  if (!state.ready) return;
+  if (state.textureEditor?.isOpen()) state.textureEditor.close({ requestLock: false });
+  if (state.mode === 'topdown') {
+    setMode(state.returnMode, { requestPointerLock: true });
+  } else {
+    state.returnMode = state.mode;
+    setMode('topdown', { requestPointerLock: false });
+  }
+}
+
+function toggle3DMode() {
+  if (!state.ready) return;
+  if (state.textureEditor?.isOpen()) state.textureEditor.close({ requestLock: false });
+
+  if (state.mode === 'game') {
+    setMode('editor3d', { requestPointerLock: true });
+  } else if (state.mode === 'editor3d') {
+    setMode('game', { requestPointerLock: true });
+  } else {
+    setMode('editor3d', { requestPointerLock: true });
+  }
+}
+
+function setMode(mode, { requestPointerLock = true } = {}) {
+  if (!state.editor || mode === state.mode) return;
+  const previousMode = state.mode;
+
+  if (state.textureEditor?.isOpen() && mode !== 'editor3d') {
+    state.textureEditor.close({ requestLock: false });
+  }
+
+  state.mode = mode;
+  if (mode === 'game') {
+    if (previousMode === 'editor3d') {
+      state.player.placeAtCamera(state.camera);
+    } else {
+      state.player.revalidate();
+      state.player.syncCamera();
+    }
+  }
+
+  document.body.classList.remove('is-game', 'is-editor3d', 'is-topdown');
+  document.body.classList.add(`is-${mode}`);
+  state.editor.setActive(mode === 'topdown');
+
+  if (mode === 'topdown') {
+    state.input.setMode('topdown');
+    state.input.exitLock();
+    state.editor.resize();
+    if (!state.editor.hasFitted) {
+      state.editor.fitView();
+      state.editor.hasFitted = true;
+    }
+  } else if (mode === 'editor3d') {
+    state.input.setMode('editor3d');
+    if (requestPointerLock) state.input.requestLock();
+  } else {
+    state.input.setMode('game');
+    if (requestPointerLock) state.input.requestLock();
+  }
+
+  if (mode !== 'topdown') state.returnMode = mode;
+  updateModeUi();
+  updateHud(true);
+  if (mode === 'editor3d') updateTargetInfo(true);
+}
+
+function updateModeUi() {
+  const mode = state.mode;
+  if (dom.modeBadge) {
+    dom.modeBadge.textContent = mode === 'game' ? 'ИГРА' : mode === 'editor3d' ? '3D-РЕДАКТОР' : 'ПЛАН';
+  }
+  if (dom.btnMode) {
+    dom.btnMode.innerHTML = mode === 'editor3d'
+      ? 'ИГРА <kbd>F4</kbd>'
+      : '3D-РЕДАКТОР <kbd>F4</kbd>';
+  }
+  if (dom.btnEditor) {
+    dom.btnEditor.innerHTML = mode === 'topdown'
+      ? 'НАЗАД В 3D <kbd>Num ↵</kbd>'
+      : 'ПЛАН <kbd>Num ↵</kbd>';
+  }
+  if (dom.pointerHint) {
+    dom.pointerHint.textContent = mode === 'editor3d'
+      ? 'КЛИКНИТЕ ДЛЯ ОБЗОРА В РЕДАКТОРЕ'
+      : 'КЛИКНИТЕ, ЧТОБЫ ИГРАТЬ';
+  }
+  if (dom.bottomHints) {
+    if (mode === 'game') {
+      dom.bottomHints.innerHTML = `
+        <div><b>W A S D</b> — движение &nbsp; <b>ПРОБЕЛ</b> — прыжок &nbsp; <b>SHIFT</b> — бег</div>
+        <div><b>МЫШЬ</b> — обзор &nbsp; <b>ESC</b> — освободить мышь</div>
+        <div><span class="accent">F4</span> — 3D-редактор &nbsp; <span class="accent">NUM ENTER</span> — план &nbsp; <span class="accent">F</span> — полный экран</div>`;
+    } else if (mode === 'editor3d') {
+      dom.bottomHints.innerHTML = `
+        <div><b>W A S D</b> — полёт &nbsp; <b>ПРОБЕЛ / C</b> — вверх / вниз &nbsp; <b>SHIFT</b> — ускорение</div>
+        <div><b>T</b> — текстура под прицелом &nbsp; <b>PGUP / PGDN</b> — высота пола / потолка</div>
+        <div><span class="accent">F4</span> — игра &nbsp; <span class="accent">NUM ENTER</span> — план &nbsp; <span class="accent">F</span> — полный экран</div>`;
+    }
+  }
+  if (dom.targetInfo) {
+    dom.targetInfo.classList.toggle('is-empty', !state.currentTarget);
+  }
+}
+
+function handleLevelChanged(payload) {
+  if (!state.renderer) return;
+  if (payload?.topology !== false) {
+    state.renderer.buildLevel(state.level);
+  }
+  updateHud(true);
+}
+
+function handleEditorStatus(message, dirty) {
+  if (!dom.sectorMeta || !state.level) return;
+  const suffix = dirty ? ' · ИЗМЕНЕНО' : '';
+  const active = state.level.sectors[state.activeSectorIndex] || state.level.sectors[0];
+  dom.sectorMeta.textContent = `${active.name.toUpperCase()} · ${message}${suffix}`;
+}
+
+function handleTextureEditorOpen() {
+  state.input.setMode('ui');
+  state.input.exitLock();
+  showToast('РЕЖИМ ТЕКСТУРЫ: T / ESC — ЗАКРЫТЬ');
+}
+
+function handleTextureEditorClose({ requestLock }) {
+  if (requestLock && state.mode === 'editor3d') {
+    state.input.setMode('editor3d');
+    state.input.requestLock();
+  } else if (requestLock && state.mode === 'game') {
+    state.input.setMode('game');
+    state.input.requestLock();
+  }
+  updateTargetInfo(true);
+}
+
+function handleTextureChanged() {
+  if (!state.renderer) return;
+  state.renderer.buildLevel(state.level);
+  updateHud(true);
+}
+
+function openTextureEditor() {
+  if (state.mode !== 'editor3d') return;
+  const hit = getTargetSurface();
+  if (!hit) {
+    showToast('НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ');
+    return;
+  }
+  state.currentTarget = hit;
+  if (!state.textureEditor.openFor(hit)) {
+    showToast('ЭТА ПОВЕРХНОСТЬ НЕ РЕДАКТИРУЕТСЯ');
+  }
+}
+
+function getTargetSurface() {
+  const direction = state.camera.getForward(CAMERA_FORWARD);
+  return raycastSurface(state.level, state.camera.position, direction, 160);
+}
+
+function adjustTargetHeight(delta) {
+  if (state.mode !== 'editor3d') return;
+  const hit = getTargetSurface();
+  if (!hit) {
+    showToast('НАВЕДИТЕСЬ НА СТЕНУ, ПОЛ ИЛИ ПОТОЛОК');
+    return;
+  }
+  const sector = state.level.sectors[hit.sectorIndex];
+  if (!sector) return;
+
+  if (hit.surface === 'ceiling') {
+    const next = Math.max(sector.floorHeight + 0.5, Math.min(200, sector.ceilingHeight + delta));
+    if (Math.abs(next - sector.ceilingHeight) < 1e-6) return;
+    sector.ceilingHeight = next;
+    showToast(`ПОТОЛОК ${next.toFixed(2)} М · ${sector.name.toUpperCase()}`);
+  } else {
+    const next = Math.max(-200, Math.min(sector.ceilingHeight - 0.5, sector.floorHeight + delta));
+    if (Math.abs(next - sector.floorHeight) < 1e-6) return;
+    sector.floorHeight = next;
+    showToast(`ПОЛ ${next.toFixed(2)} М · ${sector.name.toUpperCase()}`);
+  }
+
+  state.level.rebuildTopology();
+  state.renderer.buildLevel(state.level);
+  updateHud(true);
+  updateTargetInfo(true);
+}
+
+function updateTargetInfo(force = false) {
+  if (!dom.targetInfo) return;
+  if (state.mode !== 'editor3d') {
+    state.currentTarget = null;
+    return;
+  }
+  const hit = getTargetSurface();
+  state.currentTarget = hit;
+  dom.targetInfo.classList.toggle('is-empty', !hit);
+  if (hit) {
+    dom.targetInfo.innerHTML = `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · PGUP/PGDN — ВЫСОТА`;
+  } else {
+    dom.targetInfo.textContent = 'ЦЕЛЬ: НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ';
+  }
+  if (force) dom.targetInfo.dataset.updated = String(performance.now());
+}
+
+function showToast(message) {
+  if (!dom.toast) return;
+  dom.toast.textContent = message;
+  dom.toast.classList.add('is-visible');
+  if (state.toastHandle) clearTimeout(state.toastHandle);
+  state.toastHandle = window.setTimeout(() => {
+    dom.toast.classList.remove('is-visible');
+    state.toastHandle = 0;
+  }, 1900);
+}
+
+async function resetLevel() {
+  try {
+    if (state.textureEditor?.isOpen()) state.textureEditor.close({ requestLock: false });
+    const data = await fetchLevelData();
+    state.levelData = data;
+    state.level = new Level(data);
+    state.editor.setLevel(state.level);
+    state.player = new PlayerController(state.level, state.camera);
+    state.renderer.buildLevel(state.level);
+    state.activeSectorIndex = 0;
+    state.editor.markSaved();
+    if (state.mode === 'game') state.player.syncCamera();
+    updateHud(true);
+    updateTargetInfo(true);
+  } catch (error) {
+    console.error(error);
+    state.editor?.setStatus(`ОШИБКА ПЕРЕЗАГРУЗКИ: ${error.message}`, false);
+  }
+}
+
+function isFullscreen() {
+  return Boolean(document.fullscreenElement);
+}
+
+async function toggleFullscreen() {
+  try {
+    if (isFullscreen()) {
+      await document.exitFullscreen();
+    } else {
+      await document.documentElement.requestFullscreen();
+    }
+  } catch (error) {
+    console.warn('Fullscreen недоступен:', error);
+  }
+  updateFullscreenButton();
+}
+
+function updateFullscreenButton() {
+  dom.btnFullscreen.innerHTML = isFullscreen()
+    ? 'В ОКНО <kbd>F</kbd>'
+    : 'ПОЛНЫЙ ЭКРАН <kbd>F</kbd>';
+}
+
+function resize() {
+  if (!state.renderer) return;
+  const width = Math.max(1, window.innerWidth);
+  const height = Math.max(1, window.innerHeight);
+  const pixelRatio = Math.min(2, window.devicePixelRatio || 1);
+  state.renderer.resize(width, height, pixelRatio);
+  state.editor?.resize();
+}
+
+function updateHud(force = false) {
+  if (!state.level) return;
+  const camera = state.camera;
+  const currentIndex = state.level.findSectorIndexAt(camera.position[0], camera.position[2]);
+  state.activeSectorIndex = currentIndex >= 0
+    ? currentIndex
+    : state.level.findNearestSectorIndex(camera.position[0], camera.position[2]);
+  const sector = state.level.sectors[state.activeSectorIndex] || state.level.sectors[0];
+
+  dom.sectorName.textContent = state.level.name;
+  const portalLabel = state.level.portals.length === 1 ? '1 ПОРТАЛ' : `${state.level.portals.length} ПОРТАЛОВ`;
+  dom.sectorMeta.textContent = `${sector.name.toUpperCase()} · ПОЛ ${sector.floorHeight.toFixed(2)} / ПОТ ${sector.ceilingHeight.toFixed(2)} · ${state.level.sectors.length} СЕКТ. · ${portalLabel}`;
+  dom.playerPos.textContent = `X ${camera.position[0].toFixed(2)}  Y ${camera.position[1].toFixed(2)}  Z ${camera.position[2].toFixed(2)}`;
+  if (force) updateFullscreenButton();
+}
+
+function updatePerformance(dt) {
+  state.frameCount += 1;
+  state.fpsTimer += dt;
+  if (state.fpsTimer >= 0.35) {
+    state.fps = Math.round(state.frameCount / state.fpsTimer);
+    state.frameCount = 0;
+    state.fpsTimer = 0;
+    dom.fps.textContent = String(state.fps);
+    const stats = state.renderer.getStats();
+    dom.drawCalls.textContent = String(stats.drawCalls);
+    dom.triangleCount.textContent = String(stats.triangles);
+    dom.playerPos.textContent = `X ${state.camera.position[0].toFixed(2)}  Y ${state.camera.position[1].toFixed(2)}  Z ${state.camera.position[2].toFixed(2)}`;
+  }
+}
+
+function frame(timestamp) {
+  if (!state.ready) return;
+  if (!state.lastFrame) state.lastFrame = timestamp;
+  const dt = Math.min(0.05, Math.max(0.0001, (timestamp - state.lastFrame) / 1000));
+  state.lastFrame = timestamp;
+  state.time += dt;
+
+  if (state.mode === 'game') {
+    state.player.update(dt, state.input);
+    const currentIndex = state.level.findSectorIndexAt(
+      state.camera.position[0],
+      state.camera.position[2],
+    );
+    if (currentIndex >= 0) state.activeSectorIndex = currentIndex;
+    state.renderer.render(state.camera, state.level, state.activeSectorIndex, state.time);
+    updatePerformance(dt);
+  } else if (state.mode === 'editor3d') {
+    if (!state.textureEditor.isOpen()) {
+      state.camera.update(dt, state.input, true);
+      state.targetTimer += dt;
+      if (state.targetTimer >= 0.12) {
+        state.targetTimer = 0;
+        updateTargetInfo();
+      }
+    }
+    const currentIndex = state.level.findSectorIndexAt(
+      state.camera.position[0],
+      state.camera.position[2],
+    );
+    if (currentIndex >= 0) state.activeSectorIndex = currentIndex;
+    state.renderer.render(state.camera, state.level, state.activeSectorIndex, state.time);
+    updatePerformance(dt);
+  } else {
+    state.editor.update();
+  }
+
+  state.hudTimer += dt;
+  if (state.hudTimer >= 0.8) {
+    state.hudTimer = 0;
+    updateHud();
+  }
+
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('error', (event) => {
+  if (!state.ready) showBootError(event.error || new Error(event.message));
+});
+window.addEventListener('unhandledrejection', (event) => {
+  if (!state.ready) showBootError(event.reason instanceof Error ? event.reason : new Error(String(event.reason)));
+});
+
+window.__HUAREV__ = {
+  get level() { return state.level; },
+  get camera() { return state.camera; },
+  get player() { return state.player; },
+  get renderer() { return state.renderer; },
+  get editor() { return state.editor; },
+  get textureEditor() { return state.textureEditor; },
+  get mode() { return state.mode; },
+  get returnMode() { return state.returnMode; },
+  get ready() { return state.ready; },
+  get stats() { return state.renderer?.getStats() || null; },
+  get target() { return state.currentTarget; },
+  setMode,
+  toggle3DMode,
+  toggleTopdown,
+  openTextureEditor,
+  adjustTargetHeight,
+  resize,
+  toggleFullscreen,
+};
+
+boot();

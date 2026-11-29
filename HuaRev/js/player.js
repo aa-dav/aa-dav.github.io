@@ -1,0 +1,348 @@
+import { clamp, damp, pointInPolygon, vec3 } from './math.js';
+
+const BODY_HEIGHT = 1.78;
+const EYE_HEIGHT = 1.62;
+const RADIUS = 0.32;
+const STEP_HEIGHT = 0.38;
+const GRAVITY = 18;
+const JUMP_SPEED = 5.35;
+const WALK_SPEED = 5.2;
+const RUN_SPEED = 7.4;
+const GROUND_ACCEL = 18;
+const AIR_ACCEL = 4.5;
+const MOUSE_SENSITIVITY = 0.0022;
+
+const TMP = { x: 0, z: 0 };
+
+/**
+ * First-person player for the actual game mode: feet on the floor, gravity,
+ * jumping and circle-vs-wall collision. The editor's 3D mode keeps using the
+ * free-fly camera and is not affected by this controller.
+ */
+export class PlayerController {
+  constructor(level, camera) {
+    this.level = level;
+    this.camera = camera;
+    this.feet = vec3.create(0, 0, 0);
+    this.velocity = vec3.create(0, 0, 0);
+    this.yaw = 0;
+    this.pitch = 0;
+    this.grounded = true;
+    this.radius = RADIUS;
+    this.height = BODY_HEIGHT;
+    this.eyeHeight = EYE_HEIGHT;
+    this.spawnFromLevel();
+  }
+
+  setLevel(level) {
+    this.level = level;
+    this.revalidate();
+  }
+
+  spawnFromLevel() {
+    const data = this.level.player;
+    const position = Array.isArray(data?.position) ? data.position : null;
+    let sectorIndex = -1;
+    let x;
+    let z;
+    if (position && position.length === 3 && position.every(Number.isFinite)) {
+      x = Number(position[0]);
+      z = Number(position[2]);
+      sectorIndex = this.level.findSectorIndexAt(x, z);
+    }
+    if (sectorIndex < 0) {
+      sectorIndex = this.level.getSectorIndexById(data?.sector);
+    }
+    if (sectorIndex < 0) sectorIndex = 0;
+
+    const sector = this.level.sectors[sectorIndex] || this.level.sectors[0];
+    if (!sector) {
+      this.feet[0] = 0;
+      this.feet[1] = 0;
+      this.feet[2] = 0;
+      return;
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(z)) {
+      const center = this.level.getSectorCenter(sector);
+      x = center.x;
+      z = center.z;
+    }
+
+    this.feet[0] = x;
+    this.feet[1] = sector.floorHeight;
+    this.feet[2] = z;
+    this.yaw = Number.isFinite(data?.yaw) ? Number(data.yaw) : 0;
+    this.pitch = Number.isFinite(data?.pitch) ? Number(data.pitch) : 0;
+    this.velocity[0] = 0;
+    this.velocity[1] = 0;
+    this.velocity[2] = 0;
+    this.grounded = true;
+    this.syncCamera();
+  }
+
+  /**
+   * Keeps the player inside a valid sector after the level was edited or the
+   * player returns from the free-fly editor.
+   */
+  revalidate() {
+    let sectorIndex = this.level.findSectorIndexAt(this.feet[0], this.feet[2]);
+    if (sectorIndex < 0) {
+      sectorIndex = this.level.findNearestSectorIndex(this.feet[0], this.feet[2]);
+    }
+    const sector = this.level.sectors[sectorIndex];
+    if (!sector) return;
+
+    if (!pointInPolygon(this.feet[0], this.feet[2], sector.polygon)) {
+      const center = this.level.getSectorCenter(sector);
+      this.feet[0] = center.x;
+      this.feet[2] = center.z;
+    }
+
+    const maxFeet = sector.ceilingHeight - BODY_HEIGHT - 0.01;
+    this.feet[1] = clamp(this.feet[1], sector.floorHeight, Math.max(sector.floorHeight, maxFeet));
+    this.velocity[1] = 0;
+    this.grounded = Math.abs(this.feet[1] - sector.floorHeight) < 0.02;
+    this.syncCamera();
+  }
+
+  placeAtCamera(camera) {
+    let sectorIndex = this.level.findSectorIndexAt(camera.position[0], camera.position[2]);
+    if (sectorIndex < 0) {
+      sectorIndex = this.level.findNearestSectorIndex(camera.position[0], camera.position[2]);
+    }
+    const sector = this.level.sectors[sectorIndex];
+    if (!sector) return;
+    const inside = pointInPolygon(camera.position[0], camera.position[2], sector.polygon);
+    const center = this.level.getSectorCenter(sector);
+    this.feet[0] = inside ? camera.position[0] : center.x;
+    this.feet[1] = sector.floorHeight;
+    this.feet[2] = inside ? camera.position[2] : center.z;
+    this.yaw = camera.yaw;
+    this.pitch = clamp(camera.pitch, -1.52, 1.52);
+    this.velocity[0] = 0;
+    this.velocity[1] = 0;
+    this.velocity[2] = 0;
+    this.grounded = true;
+    this.syncCamera();
+  }
+
+  teleportEye(position, yaw = this.yaw, pitch = this.pitch) {
+    const sectorIndex = this.level.findSectorIndexAt(position[0], position[2]);
+    const sector = this.level.sectors[sectorIndex];
+    this.feet[0] = position[0];
+    this.feet[1] = sector ? Math.max(sector.floorHeight, position[1] - EYE_HEIGHT) : position[1] - EYE_HEIGHT;
+    this.feet[2] = position[2];
+    this.yaw = yaw;
+    this.pitch = clamp(pitch, -1.52, 1.52);
+    this.velocity[0] = 0;
+    this.velocity[1] = 0;
+    this.velocity[2] = 0;
+    this.grounded = sector ? Math.abs(this.feet[1] - sector.floorHeight) < 0.02 : false;
+    this.syncCamera();
+  }
+
+  applyMouse(dx, dy) {
+    this.yaw += dx * MOUSE_SENSITIVITY;
+    this.pitch = clamp(this.pitch - dy * MOUSE_SENSITIVITY, -1.52, 1.52);
+  }
+
+  update(dt, input) {
+    const mouse = input.consumeMouse();
+    if (mouse.dx !== 0 || mouse.dy !== 0) this.applyMouse(mouse.dx, mouse.dy);
+
+    const jumpRequested = input.consumePressed('Space');
+    const forwardX = Math.sin(this.yaw);
+    const forwardZ = -Math.cos(this.yaw);
+    const rightX = Math.cos(this.yaw);
+    const rightZ = Math.sin(this.yaw);
+    let wishX = 0;
+    let wishZ = 0;
+    if (input.isDown('KeyW')) { wishX += forwardX; wishZ += forwardZ; }
+    if (input.isDown('KeyS')) { wishX -= forwardX; wishZ -= forwardZ; }
+    if (input.isDown('KeyD')) { wishX += rightX; wishZ += rightZ; }
+    if (input.isDown('KeyA')) { wishX -= rightX; wishZ -= rightZ; }
+    const wishLength = Math.hypot(wishX, wishZ);
+    if (wishLength > 1e-5) {
+      wishX /= wishLength;
+      wishZ /= wishLength;
+    }
+
+    const running = input.isDown('ShiftLeft') || input.isDown('ShiftRight');
+    const targetSpeed = running ? RUN_SPEED : WALK_SPEED;
+    const targetVX = wishX * targetSpeed;
+    const targetVZ = wishZ * targetSpeed;
+    const accel = this.grounded ? GROUND_ACCEL : AIR_ACCEL;
+    this.velocity[0] = damp(this.velocity[0], targetVX, accel, dt);
+    this.velocity[2] = damp(this.velocity[2], targetVZ, accel, dt);
+
+    if (jumpRequested && this.grounded) {
+      this.velocity[1] = JUMP_SPEED;
+      this.grounded = false;
+    }
+
+    const startX = this.feet[0];
+    const startZ = this.feet[2];
+    const blockers = this.collectBlockingSegments(this.feet[1]);
+    const horizontalSpeed = Math.hypot(this.velocity[0], this.velocity[2]);
+    const substeps = clamp(Math.ceil((horizontalSpeed * dt) / (RADIUS * 0.6)), 1, 6);
+    const substepDt = dt / substeps;
+
+    for (let step = 0; step < substeps; step++) {
+      const candidateX = this.feet[0] + this.velocity[0] * substepDt;
+      const candidateZ = this.feet[2] + this.velocity[2] * substepDt;
+      const resolved = this.resolveWalls(candidateX, candidateZ, blockers, startX, startZ);
+      const support = this.findSupport(resolved.x, resolved.z, this.feet[1]);
+      if (!support || support.floor > this.feet[1] + STEP_HEIGHT + 1e-4) {
+        this.velocity[0] = 0;
+        this.velocity[2] = 0;
+        break;
+      }
+      this.feet[0] = resolved.x;
+      this.feet[2] = resolved.z;
+      if (this.grounded && support.floor > this.feet[1] + 0.01) {
+        this.feet[1] = Math.min(support.floor, this.feet[1] + STEP_HEIGHT);
+      }
+    }
+
+    let support = this.findSupport(this.feet[0], this.feet[2], this.feet[1]);
+    if (!support) {
+      this.feet[0] = startX;
+      this.feet[2] = startZ;
+      support = this.findSupport(this.feet[0], this.feet[2], this.feet[1]);
+    }
+    if (!support) return;
+
+    if (this.grounded) {
+      if (support.floor < this.feet[1] - 0.03) {
+        this.grounded = false;
+      } else {
+        this.feet[1] = support.floor;
+      }
+    }
+
+    if (!this.grounded) {
+      this.velocity[1] -= GRAVITY * dt;
+    }
+    this.feet[1] += this.velocity[1] * dt;
+
+    const maxFeet = support.ceiling - BODY_HEIGHT;
+    if (this.feet[1] + BODY_HEIGHT > support.ceiling) {
+      this.feet[1] = maxFeet;
+      if (this.velocity[1] > 0) this.velocity[1] = 0;
+    }
+
+    if (this.feet[1] <= support.floor + 0.001) {
+      this.feet[1] = support.floor;
+      this.velocity[1] = 0;
+      this.grounded = true;
+    } else {
+      this.grounded = false;
+    }
+
+    this.syncCamera();
+  }
+
+  syncCamera() {
+    this.camera.position[0] = this.feet[0];
+    this.camera.position[1] = this.feet[1] + EYE_HEIGHT;
+    this.camera.position[2] = this.feet[2];
+    this.camera.yaw = this.yaw;
+    this.camera.pitch = this.pitch;
+    this.camera.updateMatrices(1);
+  }
+
+  findSupport(x, z, feetY) {
+    let result = null;
+    for (const sector of this.level.sectors) {
+      if (!pointInPolygon(x, z, sector.polygon)) continue;
+      if (sector.floorHeight > feetY + STEP_HEIGHT + 1e-4) continue;
+      if (!result || sector.floorHeight > result.floor) {
+        result = {
+          floor: sector.floorHeight,
+          ceiling: sector.ceilingHeight,
+          sector,
+        };
+      } else if (result && Math.abs(sector.floorHeight - result.floor) < 1e-4) {
+        result.ceiling = Math.min(result.ceiling, sector.ceilingHeight);
+      }
+    }
+    return result;
+  }
+
+  collectBlockingSegments(feetY) {
+    const low = feetY + STEP_HEIGHT + 0.002;
+    const high = feetY + BODY_HEIGHT;
+    const segments = [];
+
+    for (let sectorIndex = 0; sectorIndex < this.level.sectors.length; sectorIndex++) {
+      const sector = this.level.sectors[sectorIndex];
+      for (let edgeIndex = 0; edgeIndex < sector.polygon.length; edgeIndex++) {
+        const sections = this.level.getWallSections(sectorIndex, edgeIndex);
+        let blocking = false;
+        for (const section of sections) {
+          if (section.ceiling > low && section.floor < high) {
+            blocking = true;
+            break;
+          }
+        }
+        if (!blocking) continue;
+        const a = sector.polygon[edgeIndex];
+        const b = sector.polygon[(edgeIndex + 1) % sector.polygon.length];
+        segments.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z });
+      }
+    }
+    return segments;
+  }
+
+  resolveWalls(candidateX, candidateZ, blockers, safeX, safeZ) {
+    let x = candidateX;
+    let z = candidateZ;
+
+    for (let iteration = 0; iteration < 4; iteration++) {
+      let pushed = false;
+      for (const segment of blockers) {
+        const dx = segment.x2 - segment.x1;
+        const dz = segment.z2 - segment.z1;
+        const lengthSq = dx * dx + dz * dz;
+        if (lengthSq < 1e-8) continue;
+        const t = clamp(((x - segment.x1) * dx + (z - segment.z1) * dz) / lengthSq, 0, 1);
+        const closestX = segment.x1 + dx * t;
+        const closestZ = segment.z1 + dz * t;
+        let offsetX = x - closestX;
+        let offsetZ = z - closestZ;
+        let distance = Math.hypot(offsetX, offsetZ);
+
+        if (distance >= RADIUS) continue;
+
+        if (distance < 1e-6) {
+          const length = Math.sqrt(lengthSq);
+          let nx = -dz / length;
+          let nz = dx / length;
+          if ((safeX - closestX) * nx + (safeZ - closestZ) * nz < 0) {
+            nx = -nx;
+            nz = -nz;
+          }
+          x = closestX + nx * RADIUS;
+          z = closestZ + nz * RADIUS;
+        } else {
+          const push = RADIUS - distance + 1e-4;
+          x += (offsetX / distance) * push;
+          z += (offsetZ / distance) * push;
+        }
+        pushed = true;
+      }
+      if (!pushed) break;
+    }
+
+    TMP.x = x;
+    TMP.z = z;
+    return TMP;
+  }
+
+  getEyePosition(out = vec3.create()) {
+    out[0] = this.feet[0];
+    out[1] = this.feet[1] + EYE_HEIGHT;
+    out[2] = this.feet[2];
+    return out;
+  }
+}

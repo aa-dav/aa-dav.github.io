@@ -1,0 +1,881 @@
+{
+  "format": "huarev-level",
+  "version": 2,
+  "name": "ПЕРВЫЙ КУБ",
+  "description": "Стартовая комната: асфальт, красный кирпич и вода на потолке.",
+  "fog": {
+    "color": [
+      0.023,
+      0.031,
+      0.034
+    ],
+    "density": 0.013
+  },
+  "defaults": {
+    "floorHeight": 0,
+    "ceilingHeight": 4,
+    "floorMaterial": {
+      "texture": "asphalt",
+      "scale": 1,
+      "offsetU": 0,
+      "offsetV": 0,
+      "rotation": 0
+    },
+    "ceilingMaterial": {
+      "texture": "water",
+      "scale": 1,
+      "offsetU": 0,
+      "offsetV": 0,
+      "rotation": 0
+    },
+    "wallMaterial": {
+      "texture": "brick_red",
+      "scale": 1,
+      "offsetU": 0,
+      "offsetV": 0,
+      "rotation": 0
+    }
+  },
+  "sectors": [
+    {
+      "id": "sector-start",
+      "name": "Стартовый зал",
+      "floorHeight": 0,
+      "ceilingHeight": 4,
+      "floorMaterial": {
+        "texture": "asphalt",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "ceilingMaterial": {
+        "texture": "water",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "wallMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        }
+      ],
+      "polygon": [
+        [
+          -2.75,
+          -4
+        ],
+        [
+          7.75,
+          -4
+        ],
+        [
+          8,
+          8
+        ],
+        [
+          -2.75,
+          8
+        ]
+      ]
+    },
+    {
+      "id": "sector-2",
+      "name": "Сектор 2",
+      "floorHeight": 0,
+      "ceilingHeight": 9,
+      "floorMaterial": {
+        "texture": "grass",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "ceilingMaterial": {
+        "texture": "water",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "wallMaterials": [
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        }
+      ],
+      "polygon": [
+        [
+          -2.75,
+          -4
+        ],
+        [
+          -8.25,
+          -8
+        ],
+        [
+          -8.25,
+          -10.75
+        ],
+        [
+          -8.25,
+          -16.75
+        ],
+        [
+          -8.25,
+          -19
+        ],
+        [
+          -2.75,
+          -24
+        ],
+        [
+          0,
+          -24
+        ],
+        [
+          5,
+          -24
+        ],
+        [
+          8.75,
+          -24
+        ],
+        [
+          13.5,
+          -19
+        ],
+        [
+          13.5,
+          -17
+        ],
+        [
+          13.5,
+          -11.25
+        ],
+        [
+          13.5,
+          -7.75
+        ],
+        [
+          7.75,
+          -4
+        ]
+      ]
+    },
+    {
+      "id": "sector-3",
+      "name": "Сектор 3",
+      "floorHeight": 0,
+      "ceilingHeight": 4,
+      "floorMaterial": {
+        "texture": "asphalt",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "ceilingMaterial": {
+        "texture": "water",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "wallMaterials": [
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        }
+      ],
+      "polygon": [
+        [
+          -8.25,
+          -10.75
+        ],
+        [
+          -26.75,
+          -10.25
+        ],
+        [
+          -26.5,
+          -27
+        ],
+        [
+          -20.5,
+          -27
+        ],
+        [
+          -20.5,
+          -16.75
+        ],
+        [
+          -8.25,
+          -16.75
+        ]
+      ]
+    },
+    {
+      "id": "sector-4",
+      "name": "Сектор 4",
+      "floorHeight": 0,
+      "ceilingHeight": 4,
+      "floorMaterial": {
+        "texture": "asphalt",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "ceilingMaterial": {
+        "texture": "water",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "wallMaterials": [
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        }
+      ],
+      "polygon": [
+        [
+          13.5,
+          -17
+        ],
+        [
+          22,
+          -17.25
+        ],
+        [
+          22,
+          -28.5
+        ],
+        [
+          30,
+          -29
+        ],
+        [
+          29,
+          -11
+        ],
+        [
+          13.5,
+          -11.25
+        ]
+      ]
+    },
+    {
+      "id": "sector-5",
+      "name": "Сектор 5",
+      "floorHeight": 0,
+      "ceilingHeight": 4,
+      "floorMaterial": {
+        "texture": "asphalt",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "ceilingMaterial": {
+        "texture": "water",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "wallMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        }
+      ],
+      "polygon": [
+        [
+          0,
+          -24
+        ],
+        [
+          0,
+          -35.75
+        ],
+        [
+          5.5,
+          -36
+        ],
+        [
+          5,
+          -24
+        ]
+      ]
+    },
+    {
+      "id": "sector-6",
+      "name": "Сектор 6",
+      "floorHeight": 0,
+      "ceilingHeight": 11,
+      "floorMaterial": {
+        "texture": "asphalt",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "ceilingMaterial": {
+        "texture": "water",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "wallMaterials": [
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        }
+      ],
+      "polygon": [
+        [
+          -26.5,
+          -27
+        ],
+        [
+          -38,
+          -39.25
+        ],
+        [
+          -38.75,
+          -54.75
+        ],
+        [
+          -29,
+          -59.75
+        ],
+        [
+          -13.25,
+          -60.25
+        ],
+        [
+          -8.5,
+          -53.5
+        ],
+        [
+          -8.5,
+          -41.25
+        ],
+        [
+          -20.5,
+          -27
+        ]
+      ]
+    },
+    {
+      "id": "sector-7",
+      "name": "Сектор 7",
+      "floorHeight": 0,
+      "ceilingHeight": 10,
+      "floorMaterial": {
+        "texture": "asphalt",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "ceilingMaterial": {
+        "texture": "water",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "wallMaterials": [
+        {
+          "texture": "concrete",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "concrete",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "concrete",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "concrete",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "concrete",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "concrete",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "concrete",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "concrete",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        }
+      ],
+      "polygon": [
+        [
+          22,
+          -28.5
+        ],
+        [
+          12,
+          -41
+        ],
+        [
+          13,
+          -52.5
+        ],
+        [
+          20.5,
+          -59
+        ],
+        [
+          32,
+          -58.75
+        ],
+        [
+          37.75,
+          -52
+        ],
+        [
+          37.75,
+          -36.75
+        ],
+        [
+          30,
+          -29
+        ]
+      ]
+    },
+    {
+      "id": "sector-8",
+      "name": "Сектор 8",
+      "floorHeight": 0,
+      "ceilingHeight": 4,
+      "floorMaterial": {
+        "texture": "grass",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "ceilingMaterial": {
+        "texture": "water",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0
+      },
+      "wallMaterials": [
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        },
+        {
+          "texture": "wood",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0
+        }
+      ],
+      "polygon": [
+        [
+          0,
+          -35.75
+        ],
+        [
+          -0.5,
+          -41
+        ],
+        [
+          -8.5,
+          -41.25
+        ],
+        [
+          -8.5,
+          -53.5
+        ],
+        [
+          13,
+          -52.5
+        ],
+        [
+          12,
+          -41
+        ],
+        [
+          5.75,
+          -41
+        ],
+        [
+          5.5,
+          -36
+        ]
+      ]
+    }
+  ],
+  "player": {
+    "sector": "sector-start",
+    "position": [
+      4.6,
+      1.65,
+      5.2
+    ],
+    "yaw": 0.62,
+    "pitch": -0.03
+  }
+}
