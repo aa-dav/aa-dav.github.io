@@ -9,56 +9,64 @@
       "file": "brick_red.png",
       "label": "Красный кирпич",
       "worldScale": 1.6,
-      "tileSize": 64
+      "tileSize": 64,
+      "animated": false
     },
     {
       "id": "brick_gray",
       "file": "brick_gray.png",
       "label": "Серый кирпич",
       "worldScale": 1.6,
-      "tileSize": 64
+      "tileSize": 64,
+      "animated": false
     },
     {
       "id": "concrete",
       "file": "concrete.png",
       "label": "Бетонная стена",
       "worldScale": 2.4,
-      "tileSize": 64
+      "tileSize": 64,
+      "animated": false
     },
     {
       "id": "rust_metal",
       "file": "rust_metal.png",
       "label": "Ржавое железо",
       "worldScale": 2,
-      "tileSize": 64
+      "tileSize": 64,
+      "animated": false
     },
     {
       "id": "wood",
       "file": "wood.png",
       "label": "Деревянные доски",
       "worldScale": 2,
-      "tileSize": 64
+      "tileSize": 64,
+      "animated": false
     },
     {
       "id": "water",
       "file": "water.png",
       "label": "Поверхность воды",
       "worldScale": 3.6,
-      "tileSize": 64
+      "tileSize": 64,
+      "animated": true
     },
     {
       "id": "grass",
       "file": "grass.png",
       "label": "Поверхность травы",
       "worldScale": 2.8,
-      "tileSize": 64
+      "tileSize": 64,
+      "animated": false
     },
     {
       "id": "asphalt",
       "file": "asphalt.png",
       "label": "Поверхность асфальта",
       "worldScale": 3,
-      "tileSize": 64
+      "tileSize": 64,
+      "animated": false
     }
   ]
 }

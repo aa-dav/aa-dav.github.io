@@ -1,9 +1,9 @@
 import { polygonSignedArea } from './math.js';
 
-export const FLOATS_PER_VERTEX = 9;
+export const FLOATS_PER_VERTEX = 10;
 
-function pushVertex(target, x, y, z, nx, ny, nz, u, v, layer) {
-  target.push(x, y, z, nx, ny, nz, u, v, layer);
+function pushVertex(target, x, y, z, nx, ny, nz, u, v, layer, animated) {
+  target.push(x, y, z, nx, ny, nz, u, v, layer, animated);
 }
 
 function triangleWindingSign(points, triangle) {
@@ -97,6 +97,7 @@ function transformUv(u, v, material) {
 function addFlatSurface(target, points, triangles, y, normalY, material, texturePack) {
   const layer = texturePack.getLayer(material.texture);
   const worldScale = texturePack.getWorldScale(material.texture);
+  const animated = material.animated ? 1 : 0;
 
   for (const [aIndex, bIndex, cIndex] of triangles) {
     const triangle = [aIndex, bIndex, cIndex];
@@ -119,6 +120,7 @@ function addFlatSurface(target, points, triangles, y, normalY, material, texture
         u,
         v,
         layer,
+        animated,
       );
     }
   }
@@ -133,6 +135,7 @@ function addWallSection(target, x1, z1, x2, z2, y0, y1, nx, nz, material, textur
 
   const layer = texturePack.getLayer(material.texture);
   const worldScale = texturePack.getWorldScale(material.texture);
+  const animated = material.animated ? 1 : 0;
   const baseU1 = length / worldScale;
   const baseV0 = y0 / worldScale;
   const baseV1 = y1 / worldScale;
@@ -142,25 +145,250 @@ function addWallSection(target, x1, z1, x2, z2, y0, y1, nx, nz, material, textur
   const uv11 = transformUv(baseU1, baseV1, material);
 
   // Two triangles, all vertices flat-shaded with the same inward normal.
-  pushVertex(target, x1, y0, z1, nx, 0, nz, uv00[0], uv00[1], layer);
-  pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer);
-  pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer);
+  pushVertex(target, x1, y0, z1, nx, 0, nz, uv00[0], uv00[1], layer, animated);
+  pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer, animated);
+  pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer, animated);
 
-  pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer);
-  pushVertex(target, x2, y1, z2, nx, 0, nz, uv11[0], uv11[1], layer);
-  pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer);
+  pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer, animated);
+  pushVertex(target, x2, y1, z2, nx, 0, nz, uv11[0], uv11[1], layer, animated);
+  pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer, animated);
 }
 
-export function buildSectorMesh(level, sectorIndex, texturePack) {
+function faceNormal(points) {
+  const a = points[0];
+  const b = points[1];
+  const c = points[2];
+  const ux = b[0] - a[0];
+  const uy = b[1] - a[1];
+  const uz = b[2] - a[2];
+  const vx = c[0] - a[0];
+  const vy = c[1] - a[1];
+  const vz = c[2] - a[2];
+  const nx = uy * vz - uz * vy;
+  const ny = uz * vx - ux * vz;
+  const nz = ux * vy - uy * vx;
+  const length = Math.hypot(nx, ny, nz);
+  if (length < 1e-9) return [0, 1, 0];
+  return [nx / length, ny / length, nz / length];
+}
+
+function projectUv(point, normal, worldScale) {
+  const ax = Math.abs(normal[0]);
+  const ay = Math.abs(normal[1]);
+  const az = Math.abs(normal[2]);
+  if (ay >= ax && ay >= az) return [point[0] / worldScale, point[2] / worldScale];
+  if (ax >= az) return [point[2] / worldScale, point[1] / worldScale];
+  return [point[0] / worldScale, point[1] / worldScale];
+}
+
+/**
+ * Builds the renderable faces of every solid in a sector. The same description
+ * is used by the topology mesh and by the editor raycast, so face indices and
+ * materials stay consistent.
+ */
+export function getPolyhedronFaces(level, sectorIndex) {
+  const sector = level.sectors[sectorIndex];
+  if (!sector || !Array.isArray(sector.polyhedra)) return [];
+  const faces = [];
+
+  for (const solid of sector.polyhedra) {
+    const { bottom, top } = level.getPolyhedronHeights(solid, sector);
+    if (top - bottom < 1e-4) continue;
+    const polygon = solid.polygon;
+    const center = polygon.reduce((acc, point) => {
+      acc.x += point.x;
+      acc.z += point.z;
+      return acc;
+    }, { x: 0, z: 0 });
+    center.x /= polygon.length;
+    center.z /= polygon.length;
+    const midY = (bottom + top) * 0.5;
+    const solidCenter = [center.x, midY, center.z];
+    const hasBottomCap = bottom > sector.floorHeight + 1e-4;
+    const hasTopCap = top < sector.ceilingHeight - 1e-4;
+
+    const orientOutward = (points, material, faceType, faceIndex) => {
+      let normal = faceNormal(points);
+      const centroid = points.reduce((acc, point) => {
+        acc[0] += point[0];
+        acc[1] += point[1];
+        acc[2] += point[2];
+        return acc;
+      }, [0, 0, 0]).map((value) => value / points.length);
+      const dx = centroid[0] - solidCenter[0];
+      const dy = centroid[1] - solidCenter[1];
+      const dz = centroid[2] - solidCenter[2];
+      if (normal[0] * dx + normal[1] * dy + normal[2] * dz < 0) {
+        normal = [-normal[0], -normal[1], -normal[2]];
+        points = [...points].reverse();
+      }
+      faces.push({
+        polyhedron: solid,
+        sector,
+        faceType,
+        faceIndex,
+        points,
+        normal,
+        material,
+      });
+    };
+
+    if (solid.type === 'prism') {
+      if (hasBottomCap) {
+        orientOutward(
+          polygon.map((point) => [point.x, bottom, point.z]).reverse(),
+          solid.bottomMaterial,
+          'bottom',
+          0,
+        );
+      }
+      if (hasTopCap) {
+        orientOutward(
+          polygon.map((point) => [point.x, top, point.z]),
+          solid.topMaterial,
+          'top',
+          0,
+        );
+      }
+      for (let edgeIndex = 0; edgeIndex < polygon.length; edgeIndex++) {
+        const a = polygon[edgeIndex];
+        const b = polygon[(edgeIndex + 1) % polygon.length];
+        orientOutward([
+          [a.x, bottom, a.z],
+          [b.x, bottom, b.z],
+          [b.x, top, b.z],
+          [a.x, top, a.z],
+        ], solid.wallMaterials[edgeIndex], 'side', edgeIndex);
+      }
+    } else if (solid.type === 'pyramid_up') {
+      if (hasBottomCap) {
+        orientOutward(
+          polygon.map((point) => [point.x, bottom, point.z]).reverse(),
+          solid.bottomMaterial,
+          'bottom',
+          0,
+        );
+      }
+      for (let edgeIndex = 0; edgeIndex < polygon.length; edgeIndex++) {
+        const a = polygon[edgeIndex];
+        const b = polygon[(edgeIndex + 1) % polygon.length];
+        orientOutward([
+          [a.x, bottom, a.z],
+          [b.x, bottom, b.z],
+          [solid.apex.x, top, solid.apex.z],
+        ], solid.wallMaterials[edgeIndex], 'side', edgeIndex);
+      }
+    } else {
+      if (hasTopCap) {
+        orientOutward(
+          polygon.map((point) => [point.x, top, point.z]),
+          solid.topMaterial,
+          'top',
+          0,
+        );
+      }
+      for (let edgeIndex = 0; edgeIndex < polygon.length; edgeIndex++) {
+        const a = polygon[edgeIndex];
+        const b = polygon[(edgeIndex + 1) % polygon.length];
+        orientOutward([
+          [a.x, top, a.z],
+          [b.x, top, b.z],
+          [solid.apex.x, bottom, solid.apex.z],
+        ], solid.wallMaterials[edgeIndex], 'side', edgeIndex);
+      }
+    }
+  }
+  return faces;
+}
+
+function appendPolyhedra(vertices, level, sectorIndex, texturePack) {
+  const faces = getPolyhedronFaces(level, sectorIndex);
+  for (const face of faces) {
+    const material = face.material?.texture ? face.material : { ...face.material, texture: 'concrete' };
+    const layer = texturePack.getLayer(material.texture);
+    const worldScale = texturePack.getWorldScale(material.texture);
+    const animated = material.animated ? 1 : 0;
+    const normal = face.normal;
+
+    const emit = (points) => {
+      const uv = points.map((point) => {
+        const [u, v] = projectUv(point, normal, worldScale);
+        return transformUv(u, v, material);
+      });
+      for (let i = 0; i < points.length; i++) {
+        pushVertex(
+          vertices,
+          points[i][0],
+          points[i][1],
+          points[i][2],
+          normal[0],
+          normal[1],
+          normal[2],
+          uv[i][0],
+          uv[i][1],
+          layer,
+          animated,
+        );
+      }
+    };
+
+    if (face.points.length === 4) {
+      emit([face.points[0], face.points[1], face.points[2]]);
+      emit([face.points[0], face.points[2], face.points[3]]);
+    } else if (face.points.length > 4) {
+      const polygon2d = face.points.map((point) => ({ x: point[0], z: point[2] }));
+      for (const triangle of triangulatePolygon(polygon2d)) {
+        emit(triangle.map((index) => face.points[index]));
+      }
+    } else {
+      emit(face.points);
+    }
+  }
+}
+
+export function buildSectorMesh(level, sectorIndex, texturePack, pass = 'normal') {
   const sector = level.sectors[sectorIndex];
   if (!sector) return { vertices: new Float32Array(0), vertexCount: 0, triangleCount: 0 };
+
+  const isPanoramaMaterial = (material) => Boolean(
+    sector.panorama && (material.texture === null || material.texture === ''),
+  );
+  const include = (material) => (pass === 'panorama'
+    ? isPanoramaMaterial(material)
+    : !isPanoramaMaterial(material));
+  const resolvedMaterial = (material) => {
+    if (pass === 'panorama' || material.texture) return material;
+    // A surface explicitly marked "no texture" still needs a valid layer when
+    // the sector has no panorama. Concrete is the neutral fallback.
+    return { ...material, texture: 'concrete' };
+  };
 
   const vertices = [];
   const triangles = triangulatePolygon(sector.polygon);
   const orientation = polygonSignedArea(sector.polygon) >= 0 ? 1 : -1;
 
-  addFlatSurface(vertices, sector.polygon, triangles, sector.floorHeight, 1, sector.floorMaterial, texturePack);
-  addFlatSurface(vertices, sector.polygon, triangles, sector.ceilingHeight, -1, sector.ceilingMaterial, texturePack);
+  if (include(sector.floorMaterial)) {
+    addFlatSurface(
+      vertices,
+      sector.polygon,
+      triangles,
+      sector.floorHeight,
+      1,
+      resolvedMaterial(sector.floorMaterial),
+      texturePack,
+    );
+  }
+  if (include(sector.ceilingMaterial)) {
+    addFlatSurface(
+      vertices,
+      sector.polygon,
+      triangles,
+      sector.ceilingHeight,
+      -1,
+      resolvedMaterial(sector.ceilingMaterial),
+      texturePack,
+    );
+  }
 
   for (let edgeIndex = 0; edgeIndex < sector.polygon.length; edgeIndex++) {
     const a = sector.polygon[edgeIndex];
@@ -176,6 +404,7 @@ export function buildSectorMesh(level, sectorIndex, texturePack) {
 
     for (const section of sections) {
       const material = level.getWallMaterial(sector, edgeIndex, section.part || 'main');
+      if (!include(material)) continue;
       addWallSection(
         vertices,
         a.x,
@@ -186,10 +415,14 @@ export function buildSectorMesh(level, sectorIndex, texturePack) {
         section.ceiling,
         nx,
         nz,
-        material,
+        resolvedMaterial(material),
         texturePack,
       );
     }
+  }
+
+  if (pass === 'normal') {
+    appendPolyhedra(vertices, level, sectorIndex, texturePack);
   }
 
   return {

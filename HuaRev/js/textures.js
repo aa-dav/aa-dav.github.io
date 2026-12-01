@@ -32,6 +32,7 @@ export async function loadTexturePack(basePath = 'data/textures/', onProgress = 
       index,
       image,
       worldScale: Number.isFinite(texture.worldScale) ? texture.worldScale : 2.5,
+      animated: Boolean(texture.animated),
     };
     byId.set(texture.id, entry);
     return entry;

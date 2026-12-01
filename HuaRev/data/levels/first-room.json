@@ -19,42 +19,47 @@
       "scale": 1,
       "offsetU": 0,
       "offsetV": 0,
-      "rotation": 0
+      "rotation": 0,
+      "animated": false
     },
     "ceilingMaterial": {
       "texture": "water",
       "scale": 1,
       "offsetU": 0,
       "offsetV": 0,
-      "rotation": 0
+      "rotation": 0,
+      "animated": true
     },
     "wallMaterial": {
       "texture": "brick_red",
       "scale": 1,
       "offsetU": 0,
       "offsetV": 0,
-      "rotation": 0
+      "rotation": 0,
+      "animated": false
     }
   },
   "sectors": [
     {
-      "id": "sector-start",
-      "name": "Стартовый зал",
+      "id": "sector-2",
+      "name": "Сектор 2",
       "floorHeight": 0,
-      "ceilingHeight": 4,
+      "ceilingHeight": 5,
       "floorMaterial": {
         "texture": "asphalt",
         "scale": 1,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "ceilingMaterial": {
-        "texture": "water",
+        "texture": null,
         "scale": 1,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "wallMaterials": [
         {
@@ -62,229 +67,709 @@
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
           "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
           "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
           "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallUpperMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallLowerMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "panorama": "sea_sun",
+      "polyhedra": [
+        {
+          "id": "solid-1",
+          "name": "Тело 1",
+          "type": "prism",
+          "polygon": [
+            [
+              3,
+              -2.25
+            ],
+            [
+              13,
+              -2.25
+            ],
+            [
+              13,
+              -1.25
+            ],
+            [
+              3,
+              -1.25
+            ]
+          ],
+          "apex": [
+            0,
+            -13.5
+          ],
+          "bottomHeight": 0.5,
+          "topHeight": 1,
+          "attachFloor": false,
+          "attachCeiling": false,
+          "wallMaterials": [
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-2",
+          "name": "Тело 2",
+          "type": "prism",
+          "polygon": [
+            [
+              3,
+              0.75
+            ],
+            [
+              13,
+              0.75
+            ],
+            [
+              13,
+              1.75
+            ],
+            [
+              3,
+              1.75
+            ]
+          ],
+          "apex": [
+            0,
+            -10.5
+          ],
+          "bottomHeight": 2,
+          "topHeight": 2.5,
+          "attachFloor": false,
+          "attachCeiling": false,
+          "wallMaterials": [
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-3",
+          "name": "Тело 3",
+          "type": "prism",
+          "polygon": [
+            [
+              13,
+              3.75
+            ],
+            [
+              3,
+              3.75
+            ],
+            [
+              3,
+              4.75
+            ],
+            [
+              13,
+              4.75
+            ]
+          ],
+          "apex": [
+            0,
+            -7.5
+          ],
+          "bottomHeight": 4,
+          "topHeight": 4.5,
+          "attachFloor": false,
+          "attachCeiling": false,
+          "wallMaterials": [
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
         }
       ],
       "polygon": [
         [
-          -2.75,
-          -4
+          3,
+          -3.25
         ],
         [
-          7.75,
-          -4
+          6,
+          -3.25
         ],
         [
-          8,
-          8
+          10,
+          -3.25
         ],
         [
-          -2.75,
-          8
-        ]
-      ]
-    },
-    {
-      "id": "sector-2",
-      "name": "Сектор 2",
-      "floorHeight": 0,
-      "ceilingHeight": 9,
-      "floorMaterial": {
-        "texture": "grass",
-        "scale": 1,
-        "offsetU": 0,
-        "offsetV": 0,
-        "rotation": 0
-      },
-      "ceilingMaterial": {
-        "texture": "water",
-        "scale": 1,
-        "offsetU": 0,
-        "offsetV": 0,
-        "rotation": 0
-      },
-      "wallMaterials": [
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        }
-      ],
-      "polygon": [
-        [
-          -2.75,
-          -4
+          13,
+          -3.25
         ],
         [
-          -8.25,
-          -8
+          13,
+          6.75
         ],
         [
-          -8.25,
-          -10.75
-        ],
-        [
-          -8.25,
-          -16.75
-        ],
-        [
-          -8.25,
-          -19
-        ],
-        [
-          -2.75,
-          -24
-        ],
-        [
-          0,
-          -24
-        ],
-        [
-          5,
-          -24
-        ],
-        [
-          8.75,
-          -24
-        ],
-        [
-          13.5,
-          -19
-        ],
-        [
-          13.5,
-          -17
-        ],
-        [
-          13.5,
-          -11.25
-        ],
-        [
-          13.5,
-          -7.75
-        ],
-        [
-          7.75,
-          -4
+          3,
+          6.75
         ]
       ]
     },
     {
       "id": "sector-3",
+      "name": "Сектор 2",
+      "floorHeight": 0,
+      "ceilingHeight": 3.5,
+      "floorMaterial": {
+        "texture": "asphalt",
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0,
+        "animated": false
+      },
+      "ceilingMaterial": {
+        "texture": null,
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0,
+        "animated": false
+      },
+      "wallMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallUpperMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallLowerMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "panorama": null,
+      "polyhedra": [],
+      "polygon": [
+        [
+          6,
+          -3.25
+        ],
+        [
+          6,
+          -8.25
+        ],
+        [
+          3,
+          -13.25
+        ],
+        [
+          -2,
+          -13.25
+        ],
+        [
+          -2,
+          -16.25
+        ],
+        [
+          3,
+          -16.25
+        ],
+        [
+          6,
+          -16.25
+        ],
+        [
+          10,
+          -8.25
+        ],
+        [
+          10,
+          -3.25
+        ]
+      ]
+    },
+    {
+      "id": "sector-4",
       "name": "Сектор 3",
       "floorHeight": 0,
       "ceilingHeight": 4,
@@ -293,178 +778,987 @@
         "scale": 1,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "ceilingMaterial": {
-        "texture": "water",
+        "texture": "rust_metal",
         "scale": 1,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "wallMaterials": [
         {
-          "texture": "wood",
+          "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallUpperMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallLowerMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "panorama": null,
+      "polyhedra": [
+        {
+          "id": "solid-1",
+          "name": "Тело 1",
+          "type": "prism",
+          "polygon": [
+            [
+              -23.25,
+              -2.75
+            ],
+            [
+              -23.75,
+              -3.5
+            ],
+            [
+              -23.25,
+              -4.25
+            ],
+            [
+              -22.5,
+              -4.25
+            ],
+            [
+              -22.25,
+              -3.5
+            ],
+            [
+              -22.25,
+              -2.75
+            ]
+          ],
+          "apex": [
+            -30.875,
+            -15.25
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-2",
+          "name": "Тело 2",
+          "type": "prism",
+          "polygon": [
+            [
+              -16.75,
+              -4.25
+            ],
+            [
+              -16,
+              -4.25
+            ],
+            [
+              -15.5,
+              -3.75
+            ],
+            [
+              -16,
+              -3
+            ],
+            [
+              -16.75,
+              -3
+            ],
+            [
+              -17.25,
+              -3.5
+            ]
+          ],
+          "apex": [
+            -24.375,
+            -15.375
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-3",
+          "name": "Тело 3",
+          "type": "prism",
+          "polygon": [
+            [
+              -24,
+              -28
+            ],
+            [
+              -23.5,
+              -28.75
+            ],
+            [
+              -23,
+              -28.75
+            ],
+            [
+              -22.75,
+              -28.25
+            ],
+            [
+              -23.25,
+              -27.5
+            ],
+            [
+              -23.75,
+              -27.5
+            ]
+          ],
+          "apex": [
+            -31.375,
+            -39.875
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-4",
+          "name": "Тело 4",
+          "type": "prism",
+          "polygon": [
+            [
+              -17.75,
+              -28.5
+            ],
+            [
+              -17,
+              -28.5
+            ],
+            [
+              -16.5,
+              -28
+            ],
+            [
+              -17,
+              -27
+            ],
+            [
+              -18,
+              -27.25
+            ],
+            [
+              -18.25,
+              -27.75
+            ]
+          ],
+          "apex": [
+            -25.417,
+            -39.583
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
         }
       ],
       "polygon": [
         [
-          -8.25,
-          -10.75
+          -2,
+          -16.25
         ],
         [
-          -26.75,
-          -10.25
+          -2,
+          -13.25
         ],
         [
-          -26.5,
-          -27
+          -4.75,
+          -3
         ],
         [
-          -20.5,
-          -27
+          -17,
+          1.75
         ],
         [
-          -20.5,
-          -16.75
+          -27,
+          1.75
         ],
         [
-          -8.25,
-          -16.75
-        ]
-      ]
-    },
-    {
-      "id": "sector-4",
-      "name": "Сектор 4",
-      "floorHeight": 0,
-      "ceilingHeight": 4,
-      "floorMaterial": {
-        "texture": "asphalt",
-        "scale": 1,
-        "offsetU": 0,
-        "offsetV": 0,
-        "rotation": 0
-      },
-      "ceilingMaterial": {
-        "texture": "water",
-        "scale": 1,
-        "offsetU": 0,
-        "offsetV": 0,
-        "rotation": 0
-      },
-      "wallMaterials": [
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "wood",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        }
-      ],
-      "polygon": [
-        [
-          13.5,
-          -17
+          -27,
+          -8.25
         ],
         [
-          22,
-          -17.25
+          -17,
+          -8.25
         ],
         [
-          22,
-          -28.5
+          -17,
+          -23.25
         ],
         [
-          30,
-          -29
+          -27,
+          -23.25
         ],
         [
-          29,
-          -11
+          -27,
+          -33.5
         ],
         [
-          13.5,
-          -11.25
+          -17,
+          -33.25
+        ],
+        [
+          -3.5,
+          -26.25
         ]
       ]
     },
     {
       "id": "sector-5",
+      "name": "Сектор 4",
+      "floorHeight": -0.5,
+      "ceilingHeight": 4.5,
+      "floorMaterial": {
+        "texture": "water",
+        "scale": 0.8,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0,
+        "animated": true
+      },
+      "ceilingMaterial": {
+        "texture": null,
+        "scale": 1,
+        "offsetU": 0,
+        "offsetV": 0,
+        "rotation": 0,
+        "animated": false
+      },
+      "wallMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallUpperMaterials": [
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallLowerMaterials": [
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "panorama": "sea_sun",
+      "polyhedra": [],
+      "polygon": [
+        [
+          -17,
+          -23.25
+        ],
+        [
+          -17,
+          -8.25
+        ],
+        [
+          -27,
+          -8.25
+        ],
+        [
+          -37,
+          -8.25
+        ],
+        [
+          -37,
+          -23.25
+        ],
+        [
+          -27,
+          -23.25
+        ]
+      ]
+    },
+    {
+      "id": "sector-6",
       "name": "Сектор 5",
       "floorHeight": 0,
       "ceilingHeight": 4,
@@ -473,14 +1767,16 @@
         "scale": 1,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "ceilingMaterial": {
-        "texture": "water",
+        "texture": "rust_metal",
         "scale": 1,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "wallMaterials": [
         {
@@ -488,388 +1784,1827 @@
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
           "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
           "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
           "texture": "brick_red",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallUpperMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallLowerMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "panorama": null,
+      "polyhedra": [
+        {
+          "id": "solid-1",
+          "name": "Тело 1",
+          "type": "prism",
+          "polygon": [
+            [
+              -34,
+              -3.75
+            ],
+            [
+              -33.5,
+              -4.5
+            ],
+            [
+              -32.75,
+              -4.5
+            ],
+            [
+              -32.5,
+              -3.75
+            ],
+            [
+              -33,
+              -3
+            ],
+            [
+              -34,
+              -3
+            ]
+          ],
+          "apex": [
+            -41.292,
+            -15.5
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-2",
+          "name": "Тело 2",
+          "type": "prism",
+          "polygon": [
+            [
+              -40.5,
+              -4.75
+            ],
+            [
+              -40,
+              -4.25
+            ],
+            [
+              -39.75,
+              -3.5
+            ],
+            [
+              -40.5,
+              -3
+            ],
+            [
+              -41.5,
+              -3.5
+            ],
+            [
+              -41.5,
+              -4.25
+            ]
+          ],
+          "apex": [
+            -48.625,
+            -15.625
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-3",
+          "name": "Тело 3",
+          "type": "prism",
+          "polygon": [
+            [
+              -40.5,
+              -27.75
+            ],
+            [
+              -39.75,
+              -28.5
+            ],
+            [
+              -38.75,
+              -28.5
+            ],
+            [
+              -38.5,
+              -28
+            ],
+            [
+              -39,
+              -27.25
+            ],
+            [
+              -40,
+              -27.25
+            ]
+          ],
+          "apex": [
+            -47.417,
+            -39.625
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-4",
+          "name": "Тело 4",
+          "type": "prism",
+          "polygon": [
+            [
+              -32.75,
+              -28.5
+            ],
+            [
+              -31.75,
+              -28.5
+            ],
+            [
+              -31.25,
+              -27.75
+            ],
+            [
+              -32,
+              -27.25
+            ],
+            [
+              -32.75,
+              -27.25
+            ],
+            [
+              -33.25,
+              -27.75
+            ]
+          ],
+          "apex": [
+            -40.292,
+            -39.583
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "concrete",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "concrete",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-5",
+          "name": "Тело 5",
+          "type": "prism",
+          "polygon": [
+            [
+              -57,
+              -8.25
+            ],
+            [
+              -56,
+              -8.25
+            ],
+            [
+              -56,
+              -7.25
+            ],
+            [
+              -57,
+              -7.25
+            ]
+          ],
+          "apex": [
+            -64.5,
+            -19.5
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "rust_metal",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "rust_metal",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "rust_metal",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "rust_metal",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "rust_metal",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "rust_metal",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-6",
+          "name": "Тело 6",
+          "type": "prism",
+          "polygon": [
+            [
+              -57,
+              -24.25
+            ],
+            [
+              -56,
+              -24.25
+            ],
+            [
+              -56,
+              -23.25
+            ],
+            [
+              -57,
+              -23.25
+            ]
+          ],
+          "apex": [
+            -64.5,
+            -35.5
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "rust_metal",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "rust_metal",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "rust_metal",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "rust_metal",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "rust_metal",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "rust_metal",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
         }
       ],
       "polygon": [
         [
-          0,
-          -24
+          -37,
+          -8.25
         ],
         [
-          0,
-          -35.75
+          -27,
+          -8.25
         ],
         [
-          5.5,
-          -36
+          -27,
+          1.75
         ],
         [
-          5,
-          -24
-        ]
-      ]
-    },
-    {
-      "id": "sector-6",
-      "name": "Сектор 6",
-      "floorHeight": 0,
-      "ceilingHeight": 11,
-      "floorMaterial": {
-        "texture": "asphalt",
-        "scale": 1,
-        "offsetU": 0,
-        "offsetV": 0,
-        "rotation": 0
-      },
-      "ceilingMaterial": {
-        "texture": "water",
-        "scale": 1,
-        "offsetU": 0,
-        "offsetV": 0,
-        "rotation": 0
-      },
-      "wallMaterials": [
-        {
-          "texture": "brick_gray",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "brick_gray",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "brick_gray",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "brick_gray",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "brick_gray",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "brick_gray",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "brick_gray",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        },
-        {
-          "texture": "brick_gray",
-          "scale": 1,
-          "offsetU": 0,
-          "offsetV": 0,
-          "rotation": 0
-        }
-      ],
-      "polygon": [
-        [
-          -26.5,
-          -27
+          -42,
+          2
         ],
         [
-          -38,
-          -39.25
+          -57,
+          -0.5
         ],
         [
-          -38.75,
-          -54.75
+          -57,
+          -8.25
         ],
         [
-          -29,
-          -59.75
+          -47,
+          -8.25
         ],
         [
-          -13.25,
-          -60.25
+          -47,
+          -23.25
         ],
         [
-          -8.5,
-          -53.5
+          -57,
+          -23.25
         ],
         [
-          -8.5,
-          -41.25
+          -57,
+          -28.25
         ],
         [
-          -20.5,
-          -27
+          -42,
+          -33.25
+        ],
+        [
+          -27,
+          -33.5
+        ],
+        [
+          -27,
+          -23.25
+        ],
+        [
+          -37,
+          -23.25
         ]
       ]
     },
     {
       "id": "sector-7",
-      "name": "Сектор 7",
-      "floorHeight": 0,
-      "ceilingHeight": 10,
+      "name": "Сектор 6",
+      "floorHeight": -8.5,
+      "ceilingHeight": 5,
       "floorMaterial": {
-        "texture": "asphalt",
-        "scale": 1,
+        "texture": "grass",
+        "scale": 0.5,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": true
       },
       "ceilingMaterial": {
-        "texture": "water",
+        "texture": null,
         "scale": 1,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "wallMaterials": [
         {
-          "texture": "concrete",
+          "texture": "asphalt",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "concrete",
+          "texture": "asphalt",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "concrete",
+          "texture": "asphalt",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "concrete",
+          "texture": "asphalt",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "concrete",
+          "texture": "asphalt",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "concrete",
+          "texture": "asphalt",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "concrete",
+          "texture": "asphalt",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "concrete",
+          "texture": "asphalt",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallUpperMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "rust_metal",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_gray",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallLowerMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "asphalt",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "panorama": "sea_sun",
+      "polyhedra": [
+        {
+          "id": "solid-1",
+          "name": "Тело 1",
+          "type": "prism",
+          "polygon": [
+            [
+              -61,
+              -23.25
+            ],
+            [
+              -53,
+              -23.25
+            ],
+            [
+              -53,
+              -8.25
+            ],
+            [
+              -61,
+              -8.25
+            ]
+          ],
+          "apex": [
+            -64.5,
+            -27.5
+          ],
+          "bottomHeight": -0.5,
+          "topHeight": 0,
+          "attachFloor": false,
+          "attachCeiling": false,
+          "wallMaterials": [
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-2",
+          "name": "Тело 2",
+          "type": "prism",
+          "polygon": [
+            [
+              -67,
+              -18.25
+            ],
+            [
+              -61,
+              -18.25
+            ],
+            [
+              -61,
+              -13.25
+            ],
+            [
+              -67,
+              -13.25
+            ]
+          ],
+          "apex": [
+            -73,
+            -27.5
+          ],
+          "bottomHeight": -0.5,
+          "topHeight": 0,
+          "attachFloor": false,
+          "attachCeiling": false,
+          "wallMaterials": [
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "wood",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "wood",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "wood",
+            "scale": 0.5,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
         }
       ],
       "polygon": [
         [
-          22,
-          -28.5
+          -67,
+          -23.25
         ],
         [
-          12,
-          -41
+          -57,
+          -23.25
         ],
         [
-          13,
-          -52.5
+          -47,
+          -23.25
         ],
         [
-          20.5,
-          -59
+          -47,
+          -8.25
         ],
         [
-          32,
-          -58.75
+          -57,
+          -8.25
         ],
         [
-          37.75,
-          -52
+          -67,
+          -8.25
         ],
         [
-          37.75,
-          -36.75
+          -67,
+          -13.25
         ],
         [
-          30,
-          -29
+          -67,
+          -18.25
         ]
       ]
     },
     {
       "id": "sector-8",
-      "name": "Сектор 8",
+      "name": "Сектор 7",
       "floorHeight": 0,
       "ceilingHeight": 4,
       "floorMaterial": {
-        "texture": "grass",
-        "scale": 1,
+        "texture": "brick_gray",
+        "scale": 0.5,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "ceilingMaterial": {
-        "texture": "water",
+        "texture": "brick_gray",
         "scale": 1,
         "offsetU": 0,
         "offsetV": 0,
-        "rotation": 0
+        "rotation": 0,
+        "animated": false
       },
       "wallMaterials": [
         {
-          "texture": "wood",
+          "texture": "brick_gray",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_gray",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_gray",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_gray",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_gray",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_gray",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_gray",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
         },
         {
-          "texture": "wood",
+          "texture": "brick_gray",
           "scale": 1,
           "offsetU": 0,
           "offsetV": 0,
-          "rotation": 0
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallUpperMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "wallLowerMaterials": [
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        },
+        {
+          "texture": "brick_red",
+          "scale": 1,
+          "offsetU": 0,
+          "offsetV": 0,
+          "rotation": 0,
+          "animated": false
+        }
+      ],
+      "panorama": "sea_sun",
+      "polyhedra": [
+        {
+          "id": "solid-1",
+          "name": "Тело 1",
+          "type": "prism",
+          "polygon": [
+            [
+              -68,
+              -17.25
+            ],
+            [
+              -68,
+              -18.25
+            ],
+            [
+              -67,
+              -18.25
+            ],
+            [
+              -67,
+              -17.25
+            ]
+          ],
+          "apex": [
+            -75.5,
+            -29.5
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "brick_gray",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "brick_gray",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "brick_gray",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "brick_gray",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "brick_gray",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "brick_gray",
+            "scale": 0.5,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
+        },
+        {
+          "id": "solid-2",
+          "name": "Тело 2",
+          "type": "prism",
+          "polygon": [
+            [
+              -68,
+              -14.25
+            ],
+            [
+              -67,
+              -14.25
+            ],
+            [
+              -67,
+              -13.25
+            ],
+            [
+              -68,
+              -13.25
+            ]
+          ],
+          "apex": [
+            -75.5,
+            -25.5
+          ],
+          "bottomHeight": 0,
+          "topHeight": 2.5,
+          "attachFloor": true,
+          "attachCeiling": true,
+          "wallMaterials": [
+            {
+              "texture": "brick_gray",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "brick_gray",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "brick_gray",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            },
+            {
+              "texture": "brick_gray",
+              "scale": 1,
+              "offsetU": 0,
+              "offsetV": 0,
+              "rotation": 0,
+              "animated": false
+            }
+          ],
+          "topMaterial": {
+            "texture": "brick_gray",
+            "scale": 1,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          },
+          "bottomMaterial": {
+            "texture": "brick_gray",
+            "scale": 0.5,
+            "offsetU": 0,
+            "offsetV": 0,
+            "rotation": 0,
+            "animated": false
+          }
         }
       ],
       "polygon": [
         [
-          0,
-          -35.75
+          -67,
+          -18.25
         ],
         [
-          -0.5,
-          -41
+          -67,
+          -13.25
         ],
         [
-          -8.5,
-          -41.25
+          -77,
+          -13.25
         ],
         [
-          -8.5,
-          -53.5
+          -82,
+          -18.25
         ],
         [
-          13,
-          -52.5
+          -82,
+          -33.25
         ],
         [
-          12,
-          -41
+          -77,
+          -33.25
         ],
         [
-          5.75,
-          -41
+          -77,
+          -23.25
         ],
         [
-          5.5,
-          -36
+          -72,
+          -18.25
         ]
       ]
     }
   ],
   "player": {
-    "sector": "sector-start",
+    "sector": "sector-2",
     "position": [
       4.6,
       1.65,

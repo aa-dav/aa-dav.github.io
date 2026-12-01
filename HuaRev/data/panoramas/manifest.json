@@ -1,0 +1,52 @@
+{
+  "format": "huarev-panorama-pack",
+  "version": 1,
+  "faceSize": 512,
+  "previewWidth": 512,
+  "previewHeight": 256,
+  "generatedBy": "tools/generate-panoramas.mjs",
+  "panoramas": [
+    {
+      "id": "stars_moon",
+      "label": "Звёздное небо с луной",
+      "faces": {
+        "px": "stars_moon_px.png",
+        "nx": "stars_moon_nx.png",
+        "py": "stars_moon_py.png",
+        "ny": "stars_moon_ny.png",
+        "pz": "stars_moon_pz.png",
+        "nz": "stars_moon_nz.png"
+      },
+      "preview": "previews/stars_moon.png",
+      "previewBytes": 19254
+    },
+    {
+      "id": "sea_sun",
+      "label": "Море, облака и солнце",
+      "faces": {
+        "px": "sea_sun_px.png",
+        "nx": "sea_sun_nx.png",
+        "py": "sea_sun_py.png",
+        "ny": "sea_sun_ny.png",
+        "pz": "sea_sun_pz.png",
+        "nz": "sea_sun_nz.png"
+      },
+      "preview": "previews/sea_sun.png",
+      "previewBytes": 92658
+    },
+    {
+      "id": "night_tokyo",
+      "label": "Ночной Токио",
+      "faces": {
+        "px": "night_tokyo_px.png",
+        "nx": "night_tokyo_nx.png",
+        "py": "night_tokyo_py.png",
+        "ny": "night_tokyo_ny.png",
+        "pz": "night_tokyo_pz.png",
+        "nz": "night_tokyo_nz.png"
+      },
+      "preview": "previews/night_tokyo.png",
+      "previewBytes": 14339
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import { pointInPolygon, polygonSignedArea } from './math.js';
+import { getPolyhedronFaces, triangulatePolygon } from './geometry.js';
 
 const HIT_EPSILON = 0.02;
 const TIE_EPSILON = 0.01;
@@ -115,10 +116,76 @@ export function raycastSurface(level, origin, direction, maxDistance = 200) {
     }
   }
 
+  for (let sectorIndex = 0; sectorIndex < level.sectors.length; sectorIndex++) {
+    const sector = level.sectors[sectorIndex];
+    for (const face of getPolyhedronFaces(level, sectorIndex)) {
+      const polygons = face.points.length > 4
+        ? triangulatePolygon(face.points.map((point) => ({ x: point[0], z: point[2] })))
+          .map((triangle) => triangle.map((index) => face.points[index]))
+        : face.points.length === 4
+          ? [[face.points[0], face.points[1], face.points[2]], [face.points[0], face.points[2], face.points[3]]]
+          : [face.points];
+
+      for (const triangle of polygons) {
+        const a = triangle[0];
+        const b = triangle[1];
+        const c = triangle[2];
+        const edge1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const edge2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const pvec = [
+          dy * edge2[2] - dz * edge2[1],
+          dz * edge2[0] - dx * edge2[2],
+          dx * edge2[1] - dy * edge2[0],
+        ];
+        const det = edge1[0] * pvec[0] + edge1[1] * pvec[1] + edge1[2] * pvec[2];
+        if (Math.abs(det) < 1e-8) continue;
+        const invDet = 1 / det;
+        const tvec = [ox - a[0], oy - a[1], oz - a[2]];
+        const u = (tvec[0] * pvec[0] + tvec[1] * pvec[1] + tvec[2] * pvec[2]) * invDet;
+        if (u < -1e-6 || u > 1 + 1e-6) continue;
+        const qvec = [
+          tvec[1] * edge1[2] - tvec[2] * edge1[1],
+          tvec[2] * edge1[0] - tvec[0] * edge1[2],
+          tvec[0] * edge1[1] - tvec[1] * edge1[0],
+        ];
+        const v = (dx * qvec[0] + dy * qvec[1] + dz * qvec[2]) * invDet;
+        if (v < -1e-6 || u + v > 1 + 1e-6) continue;
+        const t = (edge2[0] * qvec[0] + edge2[1] * qvec[1] + edge2[2] * qvec[2]) * invDet;
+        if (t <= HIT_EPSILON || t > maxDistance) continue;
+        const normal = face.normal;
+        const faceLabel = face.faceType === 'top'
+          ? 'ВЕРХ'
+          : face.faceType === 'bottom'
+            ? 'НИЗ'
+            : `ГРАНЬ ${face.faceIndex + 1}`;
+        consider({
+          sectorIndex,
+          sectorId: sector.id,
+          sectorName: sector.name,
+          surface: 'polyhedron',
+          polyhedron: face.polyhedron,
+          polyhedronId: face.polyhedron.id,
+          polyhedronName: face.polyhedron.name,
+          faceType: face.faceType,
+          faceIndex: face.faceIndex,
+          material: face.material,
+          distance: t,
+          point: [ox + dx * t, oy + dy * t, oz + dz * t],
+          normal,
+          frontFacing: normal[0] * dx + normal[1] * dy + normal[2] * dz < 0,
+          label: `${face.polyhedron.name.toUpperCase()} · ${faceLabel}`,
+        });
+      }
+    }
+  }
+
   return best;
 }
 
 export function describeHit(hit) {
   if (!hit) return 'НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ';
-  return `${hit.sectorName.toUpperCase()} · ${hit.label} · ${hit.material.texture.toUpperCase()}`;
+  const texture = hit.material?.texture
+    ? hit.material.texture.toUpperCase()
+    : 'ПАНОРАМА СЕКТОРА';
+  return `${hit.sectorName.toUpperCase()} · ${hit.label} · ${texture}`;
 }

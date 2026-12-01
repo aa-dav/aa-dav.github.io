@@ -70,9 +70,11 @@
         <div class="editor-help">
           <b>ЛКМ</b> — вершина / рамка выделения<br>
           <b>SHIFT + РАМКА</b> — объединить выделение<br>
-          <b>INSERT</b> — вставить точку в линию<br>
+          <b>INSERT</b> — вставить точку в линию / сторону тела<br>
           <b>ENTER</b> — завершить · <b>BACKSPACE</b> — убрать<br>
-          <b>ПКМ / СКМ</b> — панорама · <b>КОЛЕСО</b> — масштаб<br>
+          <b>MMB</b> — тащить выбранную комнату/тело · <b>ПКМ</b> — панорама<br>
+          <b>КОЛЕСО</b> — масштаб · <b>ALT</b> — сетка /8<br>
+          <b>СОЗДАТЬ ТЕЛО</b> — кнопка, затем клики контура<br>
           <b>NUM ENTER</b> — назад в 3D
         </div>
       </section>
@@ -82,6 +84,65 @@
         <div id="inspector-empty" class="empty">Сектор не выбран.<br>Кликните по комнате или её узлу на плане.</div>
         <div id="inspector-fields" style="display:none">
           <div id="inspector-summary" class="inspector-summary"></div>
+          <div class="solid-create">
+            <span>СОЗДАТЬ ТЕЛО</span>
+            <div class="tool-row">
+              <button id="btn-add-prism" type="button">ПРИЗМА</button>
+              <button id="btn-add-pyramid-up" type="button">ПИРАМИДА ↑</button>
+              <button id="btn-add-pyramid-down" type="button">ПИРАМИДА ↓</button>
+            </div>
+          </div>
+          <div id="solid-inspector" class="solid-inspector" style="display:none">
+            <h3>МНОГОГРАННИК</h3>
+            <div id="solid-summary" class="inspector-summary"></div>
+            <div class="field full">
+              <label for="solid-name-input">Название</label>
+              <input id="solid-name-input" type="text" maxlength="64" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="solid-type-input">Тип</label>
+              <select id="solid-type-input">
+                <option value="prism">Многоугольник</option>
+                <option value="pyramid_up">Пирамида вверх</option>
+                <option value="pyramid_down">Пирамида вниз</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="solid-bottom-height">Низ, м</label>
+              <input id="solid-bottom-height" type="number" step="0.25" value="0">
+            </div>
+            <div class="field">
+              <label for="solid-top-height">Верх, м</label>
+              <input id="solid-top-height" type="number" step="0.25" value="2.5">
+            </div>
+            <div class="field">
+              <label for="solid-height-input">Высота, м</label>
+              <input id="solid-height-input" type="number" step="0.1" value="2.5">
+            </div>
+            <div class="field">
+              <label for="solid-attach-floor">Низ к полу</label>
+              <input id="solid-attach-floor" type="checkbox">
+            </div>
+            <div class="field">
+              <label for="solid-attach-ceiling">Верх к потолку</label>
+              <input id="solid-attach-ceiling" type="checkbox">
+            </div>
+            <div class="field">
+              <label for="solid-apex-x">Вершина X</label>
+              <input id="solid-apex-x" type="number" step="0.25" value="0">
+            </div>
+            <div class="field">
+              <label for="solid-apex-z">Вершина Z</label>
+              <input id="solid-apex-z" type="number" step="0.25" value="0">
+            </div>
+            <div class="field full">
+              <label for="solid-texture-input">Общая текстура</label>
+              <button id="solid-texture-input" class="texture-choice" type="button"></button>
+            </div>
+            <div class="tool-row">
+              <button id="btn-delete-solid" class="danger" type="button">УДАЛИТЬ ТЕЛО</button>
+            </div>
+          </div>
           <div class="field full">
             <label for="sector-name-input">Название</label>
             <input id="sector-name-input" type="text" maxlength="64" spellcheck="false">
@@ -96,25 +157,29 @@
           </div>
           <div class="field">
             <label for="floor-texture-input">Пол</label>
-            <select id="floor-texture-input"></select>
+            <button id="floor-texture-input" class="texture-choice" type="button"></button>
           </div>
           <div class="field">
             <label for="ceiling-texture-input">Потолок</label>
-            <select id="ceiling-texture-input"></select>
+            <button id="ceiling-texture-input" class="texture-choice" type="button"></button>
           </div>
           <div class="field">
             <label for="wall-texture-input">Стены</label>
-            <select id="wall-texture-input"></select>
+            <button id="wall-texture-input" class="texture-choice" type="button"></button>
           </div>
           <div class="field">
             <label for="wall-upper-texture-input">Над дверью</label>
-            <select id="wall-upper-texture-input"></select>
+            <button id="wall-upper-texture-input" class="texture-choice" type="button"></button>
           </div>
           <div class="field">
             <label for="wall-lower-texture-input">Под дверью</label>
-            <select id="wall-lower-texture-input"></select>
+            <button id="wall-lower-texture-input" class="texture-choice" type="button"></button>
           </div>
-        </div>
+          <div class="field">
+            <label for="sector-panorama-input">Окружение</label>
+            <button id="sector-panorama-input" class="texture-choice" type="button"></button>
+          </div>
+</div>
         <div class="inspector-actions">
           <button id="btn-export-level" type="button">ЭКСПОРТ JSON</button>
           <button id="btn-reset-level" type="button">СБРОС</button>
@@ -140,8 +205,12 @@
         <div class="texture-preview-scan" aria-hidden="true"></div>
       </div>
       <div class="field full">
-        <label for="texture-select">Текстура</label>
-        <select id="texture-select"></select>
+        <label for="texture-picker-button">Текстура</label>
+        <button id="texture-picker-button" class="texture-choice" type="button"></button>
+      </div>
+      <div class="field">
+        <label for="texture-animated">Колебания воды</label>
+        <input id="texture-animated" type="checkbox">
       </div>
       <div class="field">
         <label for="texture-scale">Масштаб UV</label>
@@ -165,6 +234,24 @@
       </div>
     </aside>
 
+    <div id="texture-picker" class="texture-picker" aria-hidden="true">
+      <div class="texture-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="texture-picker-title">
+        <div class="texture-picker-head">
+          <div>
+            <strong id="texture-picker-title">ВЫБОР ТЕКСТУРЫ</strong>
+            <span id="texture-picker-target">ПОВЕРХНОСТЬ НЕ ВЫБРАНА</span>
+          </div>
+          <button id="btn-texture-picker-close" type="button" title="Закрыть">ESC</button>
+        </div>
+        <div class="texture-picker-tabs">
+          <button id="texture-tab-normal" class="is-active" type="button" data-tab="normal">ОБЫЧНЫЕ</button>
+          <button id="texture-tab-panorama" type="button" data-tab="panorama">ПАНОРАМЫ</button>
+        </div>
+        <div id="texture-picker-grid" class="texture-picker-grid"></div>
+        <div id="texture-picker-note" class="texture-picker-note"></div>
+      </div>
+    </div>
+
     <div id="toast" role="status" aria-live="polite"></div>
 
     <div id="boot">
@@ -178,3 +265,4 @@
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
+

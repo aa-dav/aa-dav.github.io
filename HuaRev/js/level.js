@@ -5,13 +5,18 @@ const MATERIAL_SCALE_MIN = 0.05;
 const MATERIAL_SCALE_MAX = 20;
 
 export function cloneMaterial(material) {
-  return {
-    texture: material?.texture || 'concrete',
+  const hasTexture = Boolean(material && Object.prototype.hasOwnProperty.call(material, 'texture'));
+  const cloned = {
+    texture: hasTexture && (material.texture === null || material.texture === '')
+      ? null
+      : (material?.texture || 'concrete'),
     scale: Number.isFinite(material?.scale) ? Number(material.scale) : 1,
     offsetU: Number.isFinite(material?.offsetU) ? Number(material.offsetU) : 0,
     offsetV: Number.isFinite(material?.offsetV) ? Number(material.offsetV) : 0,
     rotation: Number.isFinite(material?.rotation) ? Number(material.rotation) : 0,
   };
+  if (typeof material?.animated === 'boolean') cloned.animated = material.animated;
+  return cloned;
 }
 
 export function normalizeMaterial(raw, fallback = null) {
@@ -23,21 +28,31 @@ export function normalizeMaterial(raw, fallback = null) {
     rotation: 0,
   });
   const source = raw && typeof raw === 'object' ? raw : {};
-  const texture = typeof raw === 'string'
-    ? raw
-    : (typeof source.texture === 'string' && source.texture ? source.texture : fallbackMaterial.texture);
+  let texture;
+  if (typeof raw === 'string') {
+    texture = raw;
+  } else if (Object.prototype.hasOwnProperty.call(source, 'texture')) {
+    texture = source.texture === null || source.texture === '' ? null : String(source.texture);
+  } else {
+    texture = fallbackMaterial.texture;
+  }
   const scale = Number.isFinite(source.scale) ? Number(source.scale) : fallbackMaterial.scale;
   const offsetU = Number.isFinite(source.offsetU) ? Number(source.offsetU) : fallbackMaterial.offsetU;
   const offsetV = Number.isFinite(source.offsetV) ? Number(source.offsetV) : fallbackMaterial.offsetV;
   const rotation = Number.isFinite(source.rotation) ? Number(source.rotation) : fallbackMaterial.rotation;
+  const animated = typeof source.animated === 'boolean'
+    ? source.animated
+    : (typeof fallbackMaterial.animated === 'boolean' ? fallbackMaterial.animated : undefined);
 
-  return {
+  const material = {
     texture,
     scale: clamp(scale, MATERIAL_SCALE_MIN, MATERIAL_SCALE_MAX),
     offsetU,
     offsetV,
     rotation: clamp(rotation, -1080, 1080),
   };
+  if (animated !== undefined) material.animated = animated;
+  return material;
 }
 
 function legacyMaterial(source, textureKey, paramsKey) {
@@ -53,6 +68,90 @@ const quantize = (value) => Math.round(value * TOPOLOGY_PRECISION) / TOPOLOGY_PR
 
 function pointKey(x, z) {
   return `${quantize(x)},${quantize(z)}`;
+}
+
+export const POLYHEDRON_TYPES = ['prism', 'pyramid_up', 'pyramid_down'];
+
+export function isConvexPolygon(points, epsilon = 1e-6) {
+  if (!Array.isArray(points) || points.length < 3) return false;
+  let sign = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const c = points[(i + 2) % points.length];
+    const cross = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+    if (Math.abs(cross) <= epsilon) continue;
+    const current = Math.sign(cross);
+    if (sign === 0) sign = current;
+    else if (current !== sign) return false;
+  }
+  return sign !== 0;
+}
+
+export function normalizePolyhedron(raw, sector, index = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const polygon = cleanPolygon(raw.polygon);
+  if (polygon.length < 3) return null;
+  if (!isConvexPolygon(polygon)) {
+    throw new Error(`Многогранник ${raw.id || '?'}: контур должен быть выпуклым.`);
+  }
+  let type = String(raw.type || 'prism');
+  if (type === 'pyramid-up') type = 'pyramid_up';
+  if (type === 'pyramid-down') type = 'pyramid_down';
+  if (!POLYHEDRON_TYPES.includes(type)) type = 'prism';
+
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `solid-${index + 1}`;
+  const floor = Number(sector.floorHeight) || 0;
+  const ceiling = Number.isFinite(sector.ceilingHeight) ? sector.ceilingHeight : floor + 4;
+  const minHeight = Math.min(floor, ceiling);
+  const maxHeight = Math.max(floor, ceiling);
+  const clampHeight = (value, fallback) => clamp(
+    Number.isFinite(value) ? Number(value) : fallback,
+    minHeight,
+    maxHeight,
+  );
+
+  let bottomHeight = clampHeight(raw.bottomHeight, floor);
+  let topHeight = clampHeight(raw.topHeight, Math.min(maxHeight, floor + 2.5));
+  if (topHeight < bottomHeight) topHeight = bottomHeight;
+
+  const center = polygon.reduce((acc, point) => {
+    acc.x += point.x;
+    acc.z += point.z;
+    return acc;
+  }, { x: 0, z: 0 });
+  center.x /= polygon.length;
+  center.z /= polygon.length;
+
+  const apexRaw = raw.apex;
+  let apex = { x: center.x, z: center.z };
+  if (Array.isArray(apexRaw) && apexRaw.length >= 2) {
+    apex = { x: Number(apexRaw[0]), z: Number(apexRaw[1]) };
+  } else if (apexRaw && typeof apexRaw === 'object') {
+    apex = { x: Number(apexRaw.x), z: Number(apexRaw.z) };
+  }
+  if (!Number.isFinite(apex.x) || !Number.isFinite(apex.z)) apex = { x: center.x, z: center.z };
+
+  const fallbackWall = sector.wallMaterials?.[0] || sector.defaults?.wallMaterial || { texture: 'brick_red' };
+  const wallMaterials = Array.from({ length: polygon.length }, (_, edgeIndex) => {
+    const source = Array.isArray(raw.wallMaterials) ? raw.wallMaterials[edgeIndex] : null;
+    return normalizeMaterial(source || raw.wallMaterial || sector.wallMaterials?.[edgeIndex] || fallbackWall, fallbackWall);
+  });
+
+  return {
+    id,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `Тело ${index + 1}`,
+    type,
+    polygon,
+    apex,
+    bottomHeight,
+    topHeight,
+    attachFloor: Boolean(raw.attachFloor),
+    attachCeiling: Boolean(raw.attachCeiling),
+    wallMaterials,
+    topMaterial: normalizeMaterial(raw.topMaterial || sector.ceilingMaterial, sector.ceilingMaterial),
+    bottomMaterial: normalizeMaterial(raw.bottomMaterial || sector.floorMaterial, sector.floorMaterial),
+  };
 }
 
 export function edgeKey(x1, z1, x2, z2) {
@@ -191,7 +290,7 @@ export class Level {
       return normalizeMaterial(source || lowerDefault || wallMaterials[index], wallMaterials[index]);
     });
 
-    return {
+    const sector = {
       id,
       name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `Сектор ${id}`,
       floorHeight,
@@ -201,8 +300,33 @@ export class Level {
       wallMaterials,
       wallUpperMaterials,
       wallLowerMaterials,
+      panorama: typeof raw.panorama === 'string' && raw.panorama ? raw.panorama : null,
       polygon,
+      polyhedra: [],
     };
+    const usedSolidIds = new Set();
+    const rawPolyhedra = Array.isArray(raw.polyhedra) ? raw.polyhedra : [];
+    rawPolyhedra.forEach((rawSolid, solidIndex) => {
+      const solid = normalizePolyhedron(rawSolid, sector, solidIndex);
+      if (!solid) return;
+      while (usedSolidIds.has(solid.id)) solid.id = `${solid.id}-${solidIndex + 1}`;
+      usedSolidIds.add(solid.id);
+      sector.polyhedra.push(solid);
+    });
+    return sector;
+  }
+
+  getPolyhedronHeights(polyhedron, sector) {
+    const floor = sector.floorHeight;
+    const ceiling = sector.ceilingHeight;
+    let bottom = polyhedron.attachFloor ? floor : clamp(polyhedron.bottomHeight, floor, ceiling);
+    let top = polyhedron.attachCeiling ? ceiling : clamp(polyhedron.topHeight, floor, ceiling);
+    if (bottom > top) {
+      if (polyhedron.attachFloor && !polyhedron.attachCeiling) top = bottom;
+      else if (polyhedron.attachCeiling && !polyhedron.attachFloor) bottom = top;
+      else top = bottom;
+    }
+    return { bottom, top };
   }
 
   rebuildTopology() {
@@ -419,6 +543,7 @@ export class Level {
     floorTexture,
     ceilingTexture,
     wallTexture,
+    panorama = null,
     name,
   } = {}) {
     const points = cleanPolygon(polygon || []);
@@ -445,11 +570,55 @@ export class Level {
       wallLowerMaterials: Array.from({ length: points.length }, (_, index) => (
         wallLowerMaterials?.[index] || wallLowerMaterials?.[0] || wallMaterials?.[index] || fallbackWall
       )),
+      panorama,
       polygon: points,
     }, id);
     this.sectors.push(sector);
     this.rebuildTopology();
     return sector;
+  }
+
+  nextPolyhedronId(sector) {
+    const used = new Set((sector.polyhedra || []).map((solid) => solid.id));
+    let index = 1;
+    let id = `solid-${index}`;
+    while (used.has(id)) {
+      index += 1;
+      id = `solid-${index}`;
+    }
+    return id;
+  }
+
+  createPolyhedron(sectorId, type = 'prism', options = {}) {
+    const sector = this.getSectorById(sectorId);
+    if (!sector) throw new Error('Сектор для многогранника не найден.');
+    const polygon = cleanPolygon(options.polygon || sector.polygon);
+    if (polygon.length < 3) throw new Error('Многограннику нужен полигон минимум из 3 вершин.');
+    const id = this.nextPolyhedronId(sector);
+    const solid = normalizePolyhedron({
+      ...options,
+      id,
+      type,
+      polygon,
+      bottomHeight: options.bottomHeight ?? sector.floorHeight,
+      topHeight: options.topHeight ?? Math.min(sector.ceilingHeight, sector.floorHeight + 2.5),
+      attachFloor: options.attachFloor ?? true,
+      attachCeiling: options.attachCeiling ?? false,
+      wallMaterial: options.wallMaterial || sector.wallMaterials[0],
+      topMaterial: options.topMaterial || sector.ceilingMaterial,
+      bottomMaterial: options.bottomMaterial || sector.floorMaterial,
+    }, sector, (sector.polyhedra || []).length);
+    if (!solid) throw new Error('Не удалось создать многогранник.');
+    sector.polyhedra.push(solid);
+    return solid;
+  }
+
+  removePolyhedronById(sectorId, polyhedronId) {
+    const sector = this.getSectorById(sectorId);
+    if (!sector) return false;
+    const before = sector.polyhedra.length;
+    sector.polyhedra = sector.polyhedra.filter((solid) => solid.id !== polyhedronId);
+    return sector.polyhedra.length !== before;
   }
 
   removeSectorById(id) {
@@ -599,6 +768,46 @@ export class Level {
     return { changed, removedSectorIds };
   }
 
+  cleanupDegeneratePolyhedra({ tolerance = 1e-4, areaEpsilon = 1e-4 } = {}) {
+    let changed = false;
+    const removedSolidIds = [];
+    for (const sector of this.sectors) {
+      const remaining = [];
+      for (const solid of sector.polyhedra || []) {
+        let guard = solid.polygon.length * 4 + 8;
+        while (guard-- > 0 && solid.polygon.length >= 2) {
+          let zeroEdge = -1;
+          for (let i = 0; i < solid.polygon.length; i++) {
+            const a = solid.polygon[i];
+            const b = solid.polygon[(i + 1) % solid.polygon.length];
+            if (Math.hypot(a.x - b.x, a.z - b.z) < tolerance) {
+              zeroEdge = i;
+              break;
+            }
+          }
+          if (zeroEdge < 0) break;
+          if (zeroEdge === solid.polygon.length - 1) {
+            solid.polygon.pop();
+            solid.wallMaterials.pop();
+          } else {
+            solid.polygon.splice(zeroEdge + 1, 1);
+            solid.wallMaterials.splice(zeroEdge, 1);
+          }
+          changed = true;
+        }
+        if (solid.polygon.length < 3
+          || Math.abs(polygonSignedArea(solid.polygon)) < areaEpsilon) {
+          removedSolidIds.push(solid.id);
+          changed = true;
+          continue;
+        }
+        remaining.push(solid);
+      }
+      sector.polyhedra = remaining;
+    }
+    return { changed, removedSolidIds };
+  }
+
   toJSON() {
     const playerSectorExists = this.getSectorById(this.player.sector);
     return {
@@ -626,6 +835,24 @@ export class Level {
         wallMaterials: sector.wallMaterials.map((material) => cloneMaterial(material)),
         wallUpperMaterials: sector.wallUpperMaterials.map((material) => cloneMaterial(material)),
         wallLowerMaterials: sector.wallLowerMaterials.map((material) => cloneMaterial(material)),
+        panorama: sector.panorama,
+        polyhedra: (sector.polyhedra || []).map((solid) => ({
+          id: solid.id,
+          name: solid.name,
+          type: solid.type,
+          polygon: solid.polygon.map((point) => [
+            Math.round(point.x * 1000) / 1000,
+            Math.round(point.z * 1000) / 1000,
+          ]),
+          apex: [Math.round(solid.apex.x * 1000) / 1000, Math.round(solid.apex.z * 1000) / 1000],
+          bottomHeight: solid.bottomHeight,
+          topHeight: solid.topHeight,
+          attachFloor: solid.attachFloor,
+          attachCeiling: solid.attachCeiling,
+          wallMaterials: solid.wallMaterials.map((material) => cloneMaterial(material)),
+          topMaterial: cloneMaterial(solid.topMaterial),
+          bottomMaterial: cloneMaterial(solid.bottomMaterial),
+        })),
         polygon: sector.polygon.map((point) => [
           Math.round(point.x * 1000) / 1000,
           Math.round(point.z * 1000) / 1000,
@@ -648,6 +875,18 @@ export function validateLevelData(data) {
     }
     if (!(Number(sector.ceilingHeight) > Number(sector.floorHeight))) {
       return `Сектор ${sector.id || '?'}: потолок должен быть выше пола.`;
+    }
+    if (Array.isArray(sector.polyhedra)) {
+      for (const solid of sector.polyhedra) {
+        if (!Array.isArray(solid.polygon) || solid.polygon.length < 3) {
+          return `Сектор ${sector.id || '?'}: многогранник ${solid.id || '?'} должен иметь минимум 3 вершины.`;
+        }
+        if (!isConvexPolygon(solid.polygon.map((point) => (
+          Array.isArray(point) ? { x: point[0], z: point[1] } : point
+        )))) {
+          return `Сектор ${sector.id || '?'}: многогранник ${solid.id || '?'} должен быть выпуклым.`;
+        }
+      }
     }
   }
   return null;

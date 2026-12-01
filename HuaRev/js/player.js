@@ -3,9 +3,11 @@ import { clamp, damp, pointInPolygon, vec3 } from './math.js';
 const BODY_HEIGHT = 1.78;
 const EYE_HEIGHT = 1.62;
 const RADIUS = 0.32;
-const STEP_HEIGHT = 0.38;
+const STEP_HEIGHT = BODY_HEIGHT / 10;
 const GRAVITY = 18;
 const JUMP_SPEED = 7.5;
+const MAX_SLOPE = Math.tan((40 * Math.PI) / 180);
+const SLIDE_SPEED = 4.5;
 const WALK_SPEED = 5.2;
 const RUN_SPEED = 7.4;
 const GROUND_ACCEL = 18;
@@ -28,6 +30,7 @@ export class PlayerController {
     this.yaw = 0;
     this.pitch = 0;
     this.grounded = true;
+    this.sliding = false;
     this.radius = RADIUS;
     this.height = BODY_HEIGHT;
     this.eyeHeight = EYE_HEIGHT;
@@ -175,7 +178,23 @@ export class PlayerController {
     this.velocity[0] = damp(this.velocity[0], targetVX, accel, dt);
     this.velocity[2] = damp(this.velocity[2], targetVZ, accel, dt);
 
-    if (jumpRequested && this.grounded) {
+    const standingSupport = this.findSupport(this.feet[0], this.feet[2], this.feet[1]);
+    this.sliding = Boolean(
+      standingSupport
+      && standingSupport.slope > MAX_SLOPE + 1e-4
+      && Math.abs(this.feet[1] - standingSupport.floor) <= 0.12,
+    );
+    if (this.sliding) {
+      const length = Math.hypot(standingSupport.gradientX, standingSupport.gradientZ);
+      if (length > 1e-6) {
+        this.velocity[0] = (-standingSupport.gradientX / length) * SLIDE_SPEED;
+        this.velocity[2] = (-standingSupport.gradientZ / length) * SLIDE_SPEED;
+        this.velocity[1] = 0;
+        this.grounded = true;
+      }
+    }
+
+    if (jumpRequested && this.grounded && !this.sliding) {
       this.velocity[1] = JUMP_SPEED;
       this.grounded = false;
     }
@@ -192,7 +211,11 @@ export class PlayerController {
       const candidateZ = this.feet[2] + this.velocity[2] * substepDt;
       const resolved = this.resolveWalls(candidateX, candidateZ, blockers, startX, startZ);
       const support = this.findSupport(resolved.x, resolved.z, this.feet[1]);
-      if (!support || support.floor > this.feet[1] + STEP_HEIGHT + 1e-4) {
+      const tooSteep = !this.sliding
+        && support
+        && support.floor > this.feet[1] + 0.01
+        && (support.slope || 0) > MAX_SLOPE + 1e-4;
+      if (!support || support.floor > this.feet[1] + STEP_HEIGHT + 1e-4 || tooSteep) {
         this.velocity[0] = 0;
         this.velocity[2] = 0;
         break;
@@ -212,7 +235,15 @@ export class PlayerController {
     }
     if (!support) return;
 
-    if (this.grounded) {
+    if (this.sliding) {
+      if (support.floor <= this.feet[1] + 0.05 && this.feet[1] - support.floor <= 0.5) {
+        this.feet[1] = support.floor;
+        this.velocity[1] = 0;
+        this.grounded = true;
+      } else {
+        this.grounded = false;
+      }
+    } else if (this.grounded) {
       if (support.floor < this.feet[1] - 0.03) {
         this.grounded = false;
       } else {
@@ -251,6 +282,62 @@ export class PlayerController {
     this.camera.updateMatrices(1);
   }
 
+  pyramidSurfaceHeight(solid, bottom, top, x, z) {
+    if (top - bottom < 1e-6) return bottom;
+    let best = top;
+    const apex = solid.apex;
+    for (let i = 0; i < solid.polygon.length; i++) {
+      const a = solid.polygon[i];
+      const b = solid.polygon[(i + 1) % solid.polygon.length];
+      const denom = (b.z - apex.z) * (a.x - apex.x) + (apex.x - b.x) * (a.z - apex.z);
+      if (Math.abs(denom) < 1e-9) continue;
+      const wa = ((b.z - apex.z) * (x - apex.x) + (apex.x - b.x) * (z - apex.z)) / denom;
+      const wb = ((apex.z - a.z) * (x - apex.x) + (a.x - apex.x) * (z - apex.z)) / denom;
+      const wc = 1 - wa - wb;
+      if (wa < -1e-5 || wb < -1e-5 || wc < -1e-5) continue;
+      const height = bottom * (wa + wb) + top * wc;
+      best = Math.min(best, height);
+    }
+    return clamp(best, bottom, top);
+  }
+
+  pyramidGradientAt(solid, bottom, top, x, z) {
+    const height = top - bottom;
+    const apex = solid.apex;
+    let best = null;
+    let bestSlope = Infinity;
+    for (let i = 0; i < solid.polygon.length; i++) {
+      const a = solid.polygon[i];
+      const b = solid.polygon[(i + 1) % solid.polygon.length];
+      const denom = (b.z - apex.z) * (a.x - apex.x) + (apex.x - b.x) * (a.z - apex.z);
+      if (Math.abs(denom) < 1e-9) continue;
+      const wa = ((b.z - apex.z) * (x - apex.x) + (apex.x - b.x) * (z - apex.z)) / denom;
+      const wb = ((apex.z - a.z) * (x - apex.x) + (a.x - apex.x) * (z - apex.z)) / denom;
+      const wc = 1 - wa - wb;
+      if (wa < -1e-5 || wb < -1e-5 || wc < -1e-5) continue;
+      const ex = b.x - a.x;
+      const ez = b.z - a.z;
+      const fx = apex.x - a.x;
+      const fz = apex.z - a.z;
+      const ny = ez * fx - ex * fz;
+      if (Math.abs(ny) < 1e-9) return { x: 0, z: 0, slope: Infinity };
+      const nx = -ez * height;
+      const nz = ex * height;
+      const gx = -nx / ny;
+      const gz = -nz / ny;
+      const slope = Math.hypot(gx, gz);
+      if (slope < bestSlope) {
+        bestSlope = slope;
+        best = { x: gx, z: gz, slope };
+      }
+    }
+    return best || { x: 0, z: 0, slope: 0 };
+  }
+
+  pyramidSlopeAt(solid, bottom, top, x, z) {
+    return this.pyramidGradientAt(solid, bottom, top, x, z).slope;
+  }
+
   findSupport(x, z, feetY) {
     let result = null;
     for (const sector of this.level.sectors) {
@@ -260,13 +347,65 @@ export class PlayerController {
         result = {
           floor: sector.floorHeight,
           ceiling: sector.ceilingHeight,
+          slope: 0,
+          gradientX: 0,
+          gradientZ: 0,
           sector,
         };
       } else if (result && Math.abs(sector.floorHeight - result.floor) < 1e-4) {
         result.ceiling = Math.min(result.ceiling, sector.ceilingHeight);
       }
     }
+    if (!result) return null;
+
+    for (const solid of result.sector.polyhedra || []) {
+      const { bottom, top } = this.level.getPolyhedronHeights(solid, result.sector);
+      if (top - bottom < 1e-4) continue;
+      if (!pointInPolygon(x, z, solid.polygon)) continue;
+
+      if (solid.type === 'pyramid_up') {
+        // A walkable sloped top: let the normal step logic decide whether the
+        // surface rises slowly enough. The side faces are not separate walls.
+        if (bottom > feetY + BODY_HEIGHT - 1e-4) continue;
+        const surface = this.pyramidSurfaceHeight(solid, bottom, top, x, z);
+        if (surface > result.floor) {
+          const gradient = this.pyramidGradientAt(solid, bottom, top, x, z);
+          result.floor = surface;
+          result.slope = gradient.slope;
+          result.gradientX = gradient.x;
+          result.gradientZ = gradient.z;
+        }
+        if (feetY < bottom - 1e-4) result.ceiling = Math.min(result.ceiling, bottom);
+        continue;
+      }
+
+      if (top <= feetY + STEP_HEIGHT + 1e-4 && top > result.floor) {
+        result.floor = top;
+        result.slope = 0;
+        result.gradientX = 0;
+        result.gradientZ = 0;
+        result.ceiling = Math.min(result.ceiling, result.sector.ceilingHeight);
+      }
+      if (feetY < bottom - 1e-4) {
+        result.ceiling = Math.min(result.ceiling, bottom);
+      }
+    }
     return result;
+  }
+
+  solidCrossSection(solid, bottom, top, y) {
+    if (solid.type === 'prism' || top - bottom < 1e-6) return solid.polygon;
+    const t = clamp((y - bottom) / (top - bottom), 0, 1);
+    if (solid.type === 'pyramid_up') {
+      return solid.polygon.map((point) => ({
+        x: point.x + (solid.apex.x - point.x) * t,
+        z: point.z + (solid.apex.z - point.z) * t,
+      }));
+    }
+    return solid.polygon.map((point) => ({
+      x: solid.apex.x + (point.x - solid.apex.x) * t,
+      z: solid.apex.z + (point.z - solid.apex.z) * t,
+    }));
   }
 
   collectBlockingSegments(feetY) {
@@ -289,6 +428,24 @@ export class PlayerController {
         const a = sector.polygon[edgeIndex];
         const b = sector.polygon[(edgeIndex + 1) % sector.polygon.length];
         segments.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z });
+      }
+
+      // Solids use the same circle-vs-segment push-out as walls. Pyramids are
+      // conservatively blocked by their base footprint; the prism and the
+      // flat pyramid base are also valid standing surfaces.
+      for (const solid of sector.polyhedra || []) {
+        if (solid.type === 'pyramid_up') continue;
+        const { bottom, top } = this.level.getPolyhedronHeights(solid, sector);
+        if (top - bottom < 1e-4 || top <= low || bottom >= high) continue;
+        const sampleY = solid.type === 'pyramid_up'
+          ? Math.max(bottom, low)
+          : (solid.type === 'pyramid_down' ? Math.min(top, high) : bottom);
+        const section = this.solidCrossSection(solid, bottom, top, sampleY);
+        for (let edgeIndex = 0; edgeIndex < section.length; edgeIndex++) {
+          const a = section[edgeIndex];
+          const b = section[(edgeIndex + 1) % section.length];
+          segments.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z });
+        }
       }
     }
     return segments;

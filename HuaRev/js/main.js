@@ -6,6 +6,8 @@ import { PlayerController } from './player.js';
 import { describeHit, raycastSurface } from './raycast.js';
 import { Renderer } from './renderer.js';
 import { loadTexturePack } from './textures.js';
+import { loadPanoramaPack } from './panoramas.js';
+import { TexturePicker } from './texture-picker.js';
 import { TextureEditor } from './texture-editor.js';
 
 const LEVEL_URL = 'data/levels/first-room.json';
@@ -46,8 +48,10 @@ const state = {
   renderer: null,
   editor: null,
   textureEditor: null,
+  texturePicker: null,
   input: null,
   texturePack: null,
+  panoramaPack: null,
   mode: 'game',
   returnMode: 'game',
   ready: false,
@@ -115,22 +119,40 @@ async function boot() {
       setBootProgress(percent, `ЗАГРУЗКА ТЕКСТУР ${done}/${total} · ${id.toUpperCase()}`);
     });
 
-    setBootProgress(64, 'СОЗДАНИЕ WEBGL2-РЕНДЕРЕРА...');
-    state.renderer = new Renderer(dom.canvas, state.texturePack, state.level);
+    setBootProgress(58, 'ЗАГРУЗКА ПАНОРАМ 0/21...');
+    state.panoramaPack = await loadPanoramaPack('data/panoramas/', (done, total, id) => {
+      const percent = 58 + (done / total) * 7;
+      setBootProgress(percent, `ЗАГРУЗКА ПАНОРАМ ${done}/${total} · ${String(id).toUpperCase()}`);
+    });
+    applyTextureAnimationDefaults(state.level, state.texturePack);
+
+    setBootProgress(66, 'СОЗДАНИЕ WEBGL2-РЕНДЕРЕРА...');
+    state.renderer = new Renderer(dom.canvas, state.texturePack, state.panoramaPack, state.level);
 
     setBootProgress(80, 'ИНИЦИАЛИЗАЦИЯ РЕДАКТОРОВ...');
     state.input = new Input(dom.canvas);
+    state.texturePicker = new TexturePicker({
+      texturePack: state.texturePack,
+      panoramaPack: state.panoramaPack,
+      onOpen: handleTexturePickerOpen,
+      onClose: handleTexturePickerClose,
+    });
     state.editor = new LevelEditor({
       canvas: dom.editorCanvas,
       level: state.level,
       camera: state.camera,
       texturePack: state.texturePack,
+      panoramaPack: state.panoramaPack,
+      texturePicker: state.texturePicker,
       onChanged: handleLevelChanged,
       onReset: resetLevel,
       onStatus: handleEditorStatus,
     });
     state.textureEditor = new TextureEditor({
       texturePack: state.texturePack,
+      panoramaPack: state.panoramaPack,
+      getLevel: () => state.level,
+      texturePicker: state.texturePicker,
       onChange: handleTextureChanged,
       onOpen: handleTextureEditorOpen,
       onClose: handleTextureEditorClose,
@@ -181,6 +203,7 @@ function handleKeyDown(event) {
   if (target instanceof HTMLElement && (target.matches('input, select, textarea') || target.isContentEditable)) {
     return;
   }
+  if (state.texturePicker?.isOpen()) return;
 
   if (state.textureEditor?.isOpen()) {
     if (event.code === 'KeyT') {
@@ -229,7 +252,8 @@ function handleKeyDown(event) {
     }
     if (event.code === 'PageUp' || event.code === 'PageDown') {
       event.preventDefault();
-      adjustTargetHeight(event.code === 'PageUp' ? 1 : -1);
+      const direction = event.code === 'PageUp' ? 1 : -1;
+      adjustTargetHeight(direction * (event.altKey ? 0.5 / 8 : 0.5), event.altKey);
       return;
     }
   }
@@ -362,6 +386,45 @@ function handleEditorStatus(message, dirty) {
     : `${state.level.name.toUpperCase()} · ${message}${suffix}`;
 }
 
+function applyTextureAnimationDefaults(level, texturePack) {
+  if (!level || !texturePack) return;
+  const apply = (material) => {
+    if (!material || typeof material.animated === 'boolean') return;
+    material.animated = Boolean(texturePack.get(material.texture)?.animated);
+  };
+  apply(level.defaults.floorMaterial);
+  apply(level.defaults.ceilingMaterial);
+  apply(level.defaults.wallMaterial);
+  for (const sector of level.sectors) {
+    apply(sector.floorMaterial);
+    apply(sector.ceilingMaterial);
+    for (const material of sector.wallMaterials) apply(material);
+    for (const material of sector.wallUpperMaterials) apply(material);
+    for (const material of sector.wallLowerMaterials) apply(material);
+  }
+}
+
+function handleTexturePickerOpen() {
+  state.input.setMode('ui');
+  state.input.exitLock();
+}
+
+function handleTexturePickerClose() {
+  if (state.textureEditor?.isOpen()) {
+    state.input.setMode('ui');
+    return;
+  }
+  if (state.mode === 'game') {
+    state.input.setMode('game');
+    state.input.requestLock();
+  } else if (state.mode === 'editor3d') {
+    state.input.setMode('editor3d');
+    state.input.requestLock();
+  } else {
+    state.input.setMode('ui');
+  }
+}
+
 function handleTextureEditorOpen() {
   state.input.setMode('ui');
   state.input.exitLock();
@@ -403,15 +466,73 @@ function getTargetSurface() {
   return raycastSurface(state.level, state.camera.position, direction, 160);
 }
 
-function adjustTargetHeight(delta) {
+function adjustPolyhedronHeight(hit, delta, fine) {
+  const sector = state.level.sectors[hit.sectorIndex];
+  const solid = hit.polyhedron;
+  if (!sector || !solid) return;
+  if (solid.attachFloor && solid.attachCeiling) {
+    showToast('ТЕЛО ПРИВЯЗАНО И К ПОЛУ, И К ПОТОЛКУ — ВЫСОТА ФИКСИРОВАНА');
+    return;
+  }
+  const heightStep = fine ? 0.5 / 8 : 0.5;
+  const direction = Math.sign(delta);
+  const heights = state.level.getPolyhedronHeights(solid, sector);
+  let changed = false;
+
+  if (solid.attachFloor && !solid.attachCeiling) {
+    const next = Math.max(
+      heights.bottom,
+      Math.min(sector.ceilingHeight, heights.top + direction * heightStep),
+    );
+    if (Math.abs(next - heights.top) > 1e-6) {
+      solid.topHeight = next;
+      changed = true;
+    }
+  } else if (solid.attachCeiling && !solid.attachFloor) {
+    const next = Math.min(
+      heights.top,
+      Math.max(sector.floorHeight, heights.bottom - direction * heightStep),
+    );
+    if (Math.abs(next - heights.bottom) > 1e-6) {
+      solid.bottomHeight = next;
+      changed = true;
+    }
+  } else {
+    const minShift = sector.floorHeight - heights.bottom;
+    const maxShift = sector.ceilingHeight - heights.top;
+    const shift = Math.max(minShift, Math.min(maxShift, direction * heightStep));
+    if (Math.abs(shift) > 1e-6) {
+      solid.bottomHeight = heights.bottom + shift;
+      solid.topHeight = heights.top + shift;
+      changed = true;
+    }
+  }
+
+  if (!changed) {
+    showToast('ТЕЛО УПИРАЕТСЯ В ГРАНИЦУ КОМНАТЫ');
+    return;
+  }
+  state.renderer.buildLevel(state.level);
+  state.editor?.refreshInspector();
+  updateHud(true);
+  updateTargetInfo(true);
+  const result = state.level.getPolyhedronHeights(solid, sector);
+  showToast(`ТЕЛО ${solid.name.toUpperCase()} · НИЗ ${result.bottom.toFixed(2)} / ВЕРХ ${result.top.toFixed(2)}`);
+}
+
+function adjustTargetHeight(delta, fine = false) {
   if (state.mode !== 'editor3d') return;
   const hit = getTargetSurface();
   if (!hit) {
-    showToast('НАВЕДИТЕСЬ НА СТЕНУ, ПОЛ ИЛИ ПОТОЛОК');
+    showToast('НАВЕДИТЕСЬ НА СТЕНУ, ПОЛ, ПОТОЛОК ИЛИ ТЕЛО');
     return;
   }
   const sector = state.level.sectors[hit.sectorIndex];
   if (!sector) return;
+  if (hit.surface === 'polyhedron') {
+    adjustPolyhedronHeight(hit, delta, fine);
+    return;
+  }
 
   if (hit.surface === 'ceiling') {
     const next = Math.max(sector.floorHeight + 0.5, Math.min(200, sector.ceilingHeight + delta));
@@ -441,7 +562,9 @@ function updateTargetInfo(force = false) {
   state.currentTarget = hit;
   dom.targetInfo.classList.toggle('is-empty', !hit);
   if (hit) {
-    dom.targetInfo.innerHTML = `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · PGUP/PGDN — ВЫСОТА`;
+    dom.targetInfo.innerHTML = hit.surface === 'polyhedron'
+      ? `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · PGUP/PGDN — ВЫСОТА/СДВИГ · ALT — ТОЧНО`
+      : `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · PGUP/PGDN — ВЫСОТА · ALT — ТОЧНО`;
   } else {
     dom.targetInfo.textContent = 'ЦЕЛЬ: НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ';
   }
@@ -463,6 +586,7 @@ function installLevelData(data) {
   if (state.textureEditor?.isOpen()) state.textureEditor.close({ requestLock: false });
   state.levelData = data;
   state.level = new Level(data);
+  applyTextureAnimationDefaults(state.level, state.texturePack);
   state.editor.setLevel(state.level);
   state.player = new PlayerController(state.level, state.camera);
   state.renderer.buildLevel(state.level);
@@ -614,6 +738,9 @@ window.__HUAREV__ = {
   get renderer() { return state.renderer; },
   get editor() { return state.editor; },
   get textureEditor() { return state.textureEditor; },
+  get texturePicker() { return state.texturePicker; },
+  get texturePack() { return state.texturePack; },
+  get panoramaPack() { return state.panoramaPack; },
   get mode() { return state.mode; },
   get returnMode() { return state.returnMode; },
   get ready() { return state.ready; },

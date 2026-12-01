@@ -16,6 +16,7 @@ layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in vec2 a_uv;
 layout(location = 3) in float a_layer;
+layout(location = 4) in float a_animated;
 
 uniform mat4 u_view_proj;
 
@@ -23,12 +24,14 @@ out vec3 v_world_pos;
 out vec3 v_normal;
 out vec2 v_uv;
 out float v_layer;
+out float v_animated;
 
 void main() {
   v_world_pos = a_position;
   v_normal = a_normal;
   v_uv = a_uv;
   v_layer = a_layer;
+  v_animated = a_animated;
   gl_Position = u_view_proj * vec4(a_position, 1.0);
 }
 `;
@@ -42,24 +45,25 @@ uniform vec3 u_camera_pos;
 uniform vec3 u_fog_color;
 uniform float u_fog_density;
 uniform float u_time;
-uniform float u_water_layer;
 
 in vec3 v_world_pos;
 in vec3 v_normal;
 in vec2 v_uv;
 in float v_layer;
+in float v_animated;
 
 out vec4 out_color;
 
 void main() {
   vec2 uv = v_uv;
 
-  // The water layer is animated in UV space, so the tile stays seamless.
-  if (abs(v_layer - u_water_layer) < 0.5) {
+  // Any texture can opt into water-like UV motion. The texture pack supplies
+  // the default for a newly assigned texture; the material can override it.
+  if (v_animated > 0.5) {
     uv += vec2(
       sin(uv.y * 6.2831853 + u_time * 0.55),
       cos(uv.x * 6.2831853 + u_time * 0.43)
-    ) * 0.012;
+    ) * 0.048;
   }
 
   vec4 texel = texture(u_textures, vec3(uv, v_layer));
@@ -97,6 +101,38 @@ precision highp float;
 out vec4 out_color;
 void main() {
   out_color = vec4(0.0, 0.0, 0.0, 1.0);
+}
+`;
+
+const PANORAMA_VERTEX_SHADER = `#version 300 es
+layout(location = 0) in vec3 a_position;
+uniform mat4 u_view_proj;
+out vec3 v_world_pos;
+void main() {
+  v_world_pos = a_position;
+  gl_Position = u_view_proj * vec4(a_position, 1.0);
+}
+`;
+
+const PANORAMA_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+precision highp samplerCube;
+
+uniform samplerCube u_panorama;
+uniform vec3 u_camera_pos;
+uniform vec3 u_fog_color;
+uniform float u_fog_density;
+
+in vec3 v_world_pos;
+out vec4 out_color;
+
+void main() {
+  vec3 direction = normalize(v_world_pos - u_camera_pos);
+  vec4 texel = texture(u_panorama, direction);
+  float distance_to_camera = length(u_camera_pos - v_world_pos);
+  float fog = 1.0 - exp(-u_fog_density * u_fog_density * distance_to_camera * distance_to_camera);
+  vec3 color = mix(texel.rgb, u_fog_color, clamp(fog, 0.0, 1.0));
+  out_color = vec4(color, 1.0);
 }
 `;
 
@@ -138,9 +174,10 @@ function collectUniforms(gl, program, names) {
 }
 
 export class Renderer {
-  constructor(canvas, texturePack, level) {
+  constructor(canvas, texturePack, panoramaPack, level) {
     this.canvas = canvas;
     this.texturePack = texturePack;
+    this.panoramaPack = panoramaPack;
     this.gl = canvas.getContext('webgl2', {
       alpha: false,
       antialias: true,
@@ -156,11 +193,15 @@ export class Renderer {
     const gl = this.gl;
     this.mainProgram = createProgram(gl, MAIN_VERTEX_SHADER, MAIN_FRAGMENT_SHADER);
     this.portalProgram = createProgram(gl, PORTAL_VERTEX_SHADER, PORTAL_FRAGMENT_SHADER);
+    this.panoramaProgram = createProgram(gl, PANORAMA_VERTEX_SHADER, PANORAMA_FRAGMENT_SHADER);
     this.mainUniforms = collectUniforms(gl, this.mainProgram, [
       'u_view_proj', 'u_textures', 'u_camera_pos', 'u_fog_color',
-      'u_fog_density', 'u_time', 'u_water_layer',
+      'u_fog_density', 'u_time',
     ]);
     this.portalUniforms = collectUniforms(gl, this.portalProgram, ['u_view_proj']);
+    this.panoramaUniforms = collectUniforms(gl, this.panoramaProgram, [
+      'u_view_proj', 'u_panorama', 'u_camera_pos', 'u_fog_color', 'u_fog_density',
+    ]);
 
     this.sectorMeshes = [];
     this.portalMeshes = [];
@@ -178,6 +219,7 @@ export class Renderer {
       portals: 0,
       culledPortals: 0,
       portalQueries: 0,
+      panoramas: 0,
       maxPortalDepth: 0,
     };
     this.width = 1;
@@ -185,6 +227,7 @@ export class Renderer {
     this.contextLost = false;
 
     this.textureArray = this.createTextureArray(texturePack);
+    this.panoramaTextures = this.createPanoramaTextures(panoramaPack);
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
@@ -250,36 +293,135 @@ export class Renderer {
     return texture;
   }
 
+  createPanoramaTextures(panoramaPack) {
+    const gl = this.gl;
+    const result = new Map();
+    if (!panoramaPack?.entries) return result;
+
+    const faceTargets = {
+      px: gl.TEXTURE_CUBE_MAP_POSITIVE_X,
+      nx: gl.TEXTURE_CUBE_MAP_NEGATIVE_X,
+      py: gl.TEXTURE_CUBE_MAP_POSITIVE_Y,
+      ny: gl.TEXTURE_CUBE_MAP_NEGATIVE_Y,
+      pz: gl.TEXTURE_CUBE_MAP_POSITIVE_Z,
+      nz: gl.TEXTURE_CUBE_MAP_NEGATIVE_Z,
+    };
+
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    for (const panorama of panoramaPack.entries) {
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture);
+      for (const [face, target] of Object.entries(faceTargets)) {
+        gl.texImage2D(
+          target,
+          0,
+          gl.RGBA,
+          gl.RGBA,
+          gl.UNSIGNED_BYTE,
+          panorama.images[face],
+        );
+      }
+      gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+      result.set(panorama.id, texture);
+    }
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    return result;
+  }
+
+  createSectorMeshBuffer(built) {
+    const gl = this.gl;
+    const vao = gl.createVertexArray();
+    const buffer = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, built.vertices, gl.STATIC_DRAW);
+
+    const stride = FLOATS_PER_VERTEX * 4;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 3 * 4);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 6 * 4);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 8 * 4);
+    gl.enableVertexAttribArray(4);
+    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, 9 * 4);
+
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return {
+      vao,
+      buffer,
+      count: built.vertexCount,
+      triangleCount: built.triangleCount,
+    };
+  }
+
+  drawPanoramaMesh(sectorIndex, camera, level) {
+    const mesh = this.sectorMeshes[sectorIndex];
+    const sector = level.sectors[sectorIndex];
+    const panoramaId = sector?.panorama;
+    if (!mesh?.panoramaCount || !panoramaId) return;
+    const texture = this.panoramaTextures.get(panoramaId);
+    if (!texture) return;
+    const gl = this.gl;
+
+    gl.useProgram(this.panoramaProgram);
+    gl.uniformMatrix4fv(this.panoramaUniforms.u_view_proj, false, camera.viewProjectionMatrix);
+    gl.uniform1i(this.panoramaUniforms.u_panorama, 1);
+    gl.uniform3f(
+      this.panoramaUniforms.u_camera_pos,
+      camera.position[0],
+      camera.position[1],
+      camera.position[2],
+    );
+    gl.uniform3f(
+      this.panoramaUniforms.u_fog_color,
+      level.fog.color[0],
+      level.fog.color[1],
+      level.fog.color[2],
+    );
+    gl.uniform1f(this.panoramaUniforms.u_fog_density, level.fog.density);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture);
+    gl.bindVertexArray(mesh.panoramaVao);
+    gl.drawArrays(gl.TRIANGLES, 0, mesh.panoramaCount);
+    this.stats.drawCalls += 1;
+    this.stats.sceneDraws += 1;
+    this.stats.panoramas += 1;
+    this.stats.triangles += mesh.panoramaTriangles;
+
+    gl.bindVertexArray(null);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+
   buildLevel(level) {
     const gl = this.gl;
     this.disposeMeshes();
 
     this.sectorMeshes = level.sectors.map((_, sectorIndex) => {
-      const built = buildSectorMesh(level, sectorIndex, this.texturePack);
-      const vao = gl.createVertexArray();
-      const buffer = gl.createBuffer();
-      gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, built.vertices, gl.STATIC_DRAW);
-
-      const stride = FLOATS_PER_VERTEX * 4;
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 3 * 4);
-      gl.enableVertexAttribArray(2);
-      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, stride, 6 * 4);
-      gl.enableVertexAttribArray(3);
-      gl.vertexAttribPointer(3, 1, gl.FLOAT, false, stride, 8 * 4);
-
-      gl.bindVertexArray(null);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-
+      const normalBuilt = buildSectorMesh(level, sectorIndex, this.texturePack, 'normal');
+      const panoramaBuilt = buildSectorMesh(level, sectorIndex, this.texturePack, 'panorama');
+      const normal = this.createSectorMeshBuffer(normalBuilt);
+      const panorama = this.createSectorMeshBuffer(panoramaBuilt);
       return {
-        vao,
-        buffer,
-        count: built.vertexCount,
-        triangleCount: built.triangleCount,
+        vao: normal.vao,
+        buffer: normal.buffer,
+        count: normal.count,
+        triangleCount: normal.triangleCount,
+        panoramaVao: panorama.vao,
+        panoramaBuffer: panorama.buffer,
+        panoramaCount: panorama.count,
+        panoramaTriangles: panorama.triangleCount,
+        totalTriangleCount: normal.triangleCount + panorama.triangleCount,
         sectorIndex,
       };
     });
@@ -313,6 +455,8 @@ export class Renderer {
     for (const mesh of this.sectorMeshes) {
       gl.deleteVertexArray(mesh.vao);
       gl.deleteBuffer(mesh.buffer);
+      if (mesh.panoramaVao) gl.deleteVertexArray(mesh.panoramaVao);
+      if (mesh.panoramaBuffer) gl.deleteBuffer(mesh.panoramaBuffer);
     }
     for (const mesh of this.portalMeshes) {
       gl.deleteVertexArray(mesh.vao);
@@ -353,6 +497,7 @@ export class Renderer {
       portals: 0,
       culledPortals: 0,
       portalQueries: 0,
+      panoramas: 0,
       maxPortalDepth: 0,
     };
     this.collectPortalQueries();
@@ -419,7 +564,6 @@ export class Renderer {
     gl.uniform3f(this.mainUniforms.u_fog_color, level.fog.color[0], level.fog.color[1], level.fog.color[2]);
     gl.uniform1f(this.mainUniforms.u_fog_density, level.fog.density);
     gl.uniform1f(this.mainUniforms.u_time, timeSeconds);
-    gl.uniform1f(this.mainUniforms.u_water_layer, this.texturePack.getLayer('water'));
     gl.uniform1i(this.mainUniforms.u_textures, 0);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.textureArray);
@@ -448,10 +592,11 @@ export class Renderer {
     this.conservativePortalDraw = conservativeNearPortal && this.refreshPortalQueries;
     this.stats.roots = rootSectors.size;
 
+    const roots = [...rootSectors];
+
     // Draw every promoted root room first. Portal recursion from one root
     // must not write depth/color over the other root before it is rendered:
     // exactly on a portal plane that can hide one side of the opening.
-    const roots = [...rootSectors];
     for (const sectorIndex of roots) {
       gl.disable(gl.STENCIL_TEST);
       gl.colorMask(true, true, true, true);
@@ -459,6 +604,16 @@ export class Renderer {
       gl.bindVertexArray(null);
       this.drawSectorMesh(sectorIndex);
       this.stats.sectors += 1;
+    }
+
+    // Panoramic materials are normal sector surfaces, but use a cubemap
+    // shader. They are a separate pass so a wall/floor/ceiling can mix flat
+    // textures and one sector panorama in the same room.
+    for (const sectorIndex of roots) {
+      gl.disable(gl.STENCIL_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(true);
+      this.drawPanoramaMesh(sectorIndex, camera, level);
     }
 
     for (const sectorIndex of roots) {
@@ -660,6 +815,7 @@ export class Renderer {
       gl.bindVertexArray(null);
 
       this.drawSectorMesh(neighbor);
+      this.drawPanoramaMesh(neighbor, camera, level);
       this.stats.sectors += 1;
       this.stats.portals += 1;
       this.stats.maxPortalDepth = Math.max(this.stats.maxPortalDepth, depth + 1);

@@ -624,8 +624,87 @@ button.is-active {
 }
 
 .field input:focus,
-.field select:focus {
+.field select:focus,
+.field button:focus {
   border-color: var(--amber);
+}
+
+.texture-choice {
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--ink);
+  background: rgba(4, 6, 5, 0.85);
+  border: 1px solid var(--line);
+  padding: 6px 7px;
+  cursor: pointer;
+}
+
+.texture-choice:hover {
+  border-color: var(--line-hot);
+  color: var(--amber-hot);
+}
+
+.solid-create {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.solid-create .tool-row {
+  flex-wrap: wrap;
+}
+
+.solid-create .tool-row button {
+  flex: 1 1 30%;
+  min-width: 0;
+  padding: 6px 4px;
+  font-size: 7px;
+}
+
+.solid-create .tool-row button.is-active {
+  color: #b9ddff;
+  border-color: #3f7fdf;
+  background: rgba(62, 128, 255, 0.18);
+}
+
+.solid-create > span {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--dim);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+}
+
+.solid-inspector {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line-hot);
+}
+
+.solid-inspector h3 {
+  margin: 0 0 7px;
+  color: #8fc7ff;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+}
+
+.solid-inspector .field {
+  margin-bottom: 5px;
+}
+
+.field input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  justify-self: start;
+  accent-color: var(--amber);
+  padding: 0;
 }
 
 .field select option {
@@ -778,6 +857,185 @@ body.is-texture-editing #texture-editor {
   white-space: nowrap;
 }
 
+/* ------------------------------------------------------------------ */
+/* Texture picker modal                                                */
+/* ------------------------------------------------------------------ */
+
+.texture-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 4, 3, 0.72);
+  backdrop-filter: blur(2px);
+  pointer-events: auto;
+}
+
+body.is-texture-picker .texture-picker {
+  display: flex;
+}
+
+.texture-picker-dialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(720px, calc(100vh - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-hot);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+
+.texture-picker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 9px;
+}
+
+.texture-picker-head strong {
+  display: block;
+  color: var(--amber-hot);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  font-weight: 500;
+}
+
+.texture-picker-head span {
+  display: block;
+  margin-top: 4px;
+  color: var(--dim);
+  font-size: 9px;
+}
+
+.texture-picker-head button {
+  padding: 5px 7px;
+  font-size: 9px;
+}
+
+.texture-picker-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.texture-picker-tabs button {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+.texture-picker-tabs button.is-active {
+  color: var(--amber-hot);
+  border-color: var(--line-hot);
+  background: rgba(232, 180, 91, 0.1);
+}
+
+.texture-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+  overflow: auto;
+  padding: 2px;
+  scrollbar-width: thin;
+}
+
+.texture-picker-grid.is-panorama-grid {
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+.texture-picker-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 5px;
+  background: rgba(4, 6, 5, 0.8);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.texture-picker-tile:hover:not(:disabled) {
+  border-color: var(--line-hot);
+}
+
+.texture-picker-tile.is-selected {
+  border-color: var(--amber);
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+
+.texture-picker-tile:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.texture-picker-tile img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  image-rendering: pixelated;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.texture-picker-tile.is-panorama img {
+  aspect-ratio: 2 / 1;
+  image-rendering: auto;
+}
+
+.texture-picker-caption {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8px;
+  line-height: 1.3;
+  color: var(--dim);
+}
+
+.texture-picker-tile.is-selected .texture-picker-caption {
+  color: var(--amber-hot);
+}
+
+.texture-picker-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 4px;
+  color: #0b1b22;
+  background: #75d3e6;
+  font-size: 7px;
+  letter-spacing: 0.08em;
+}
+
+.texture-picker-empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  color: var(--dim);
+  font-size: 28px;
+  border: 1px dashed var(--line);
+}
+
+.texture-picker-note {
+  min-height: 14px;
+  color: var(--dim);
+  font-size: 8px;
+  line-height: 1.5;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
 @media (max-width: 760px) {
   #brand {
     top: 10px;
@@ -843,5 +1101,19 @@ body.is-texture-editing #texture-editor {
     bottom: 10px;
     max-width: calc(100vw - 20px);
     font-size: 8px;
+  }
+
+  .texture-picker-dialog {
+    width: calc(100vw - 20px);
+    max-height: calc(100vh - 24px);
+    padding: 10px;
+  }
+
+  .texture-picker-grid {
+    grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+  }
+
+  .texture-picker-grid.is-panorama-grid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
 }

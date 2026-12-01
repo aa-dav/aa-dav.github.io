@@ -1,5 +1,5 @@
-import { clamp, distanceToSegmentSquared, polygonSignedArea } from './math.js';
-import { cloneMaterial, edgeKey } from './level.js';
+import { clamp, distanceToSegmentSquared, pointInPolygon, polygonSignedArea } from './math.js';
+import { cloneMaterial, edgeKey, isConvexPolygon } from './level.js';
 
 const NODE_HIT_RADIUS = 10;
 const MIN_ZOOM = 4;
@@ -34,12 +34,14 @@ function isSimplePolygon(points) {
 }
 
 export class LevelEditor {
-  constructor({ canvas, level, camera, texturePack, onChanged, onReset, onStatus }) {
+  constructor({ canvas, level, camera, texturePack, panoramaPack, texturePicker, onChanged, onReset, onStatus }) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.level = level;
     this.camera = camera;
     this.texturePack = texturePack;
+    this.panoramaPack = panoramaPack;
+    this.texturePicker = texturePicker;
     this.onChanged = onChanged || (() => {});
     this.onReset = onReset || (() => {});
     this.onStatus = onStatus || (() => {});
@@ -48,7 +50,9 @@ export class LevelEditor {
     this.tool = 'select';
     this.selection = null;
     this.selectedVertices = new Map();
+    this.selectedSolidPoints = new Map();
     this.selectedSectors = new Set();
+    this.selectedPolyhedra = new Set();
     this.hover = null;
     this.pan = { x: 0, z: 0 };
     this.zoom = 36;
@@ -57,9 +61,13 @@ export class LevelEditor {
     this.dpr = 1;
     this.hasFitted = false;
     this.drag = null;
+    this.bodyDrag = null;
     this.panDrag = null;
     this.marquee = null;
     this.draftPolygon = [];
+    this.draftSolid = [];
+    this.solidDrawType = null;
+    this.solidOwnerSectorId = null;
     this.mouse = { x: 0, y: 0, worldX: 0, worldZ: 0 };
     this._dirty = false;
 
@@ -74,6 +82,23 @@ export class LevelEditor {
       wallTexture: document.getElementById('wall-texture-input'),
       wallUpperTexture: document.getElementById('wall-upper-texture-input'),
       wallLowerTexture: document.getElementById('wall-lower-texture-input'),
+      panorama: document.getElementById('sector-panorama-input'),
+      solidInspector: document.getElementById('solid-inspector'),
+      solidSummary: document.getElementById('solid-summary'),
+      solidName: document.getElementById('solid-name-input'),
+      solidType: document.getElementById('solid-type-input'),
+      solidBottom: document.getElementById('solid-bottom-height'),
+      solidTop: document.getElementById('solid-top-height'),
+      solidHeight: document.getElementById('solid-height-input'),
+      solidAttachFloor: document.getElementById('solid-attach-floor'),
+      solidAttachCeiling: document.getElementById('solid-attach-ceiling'),
+      solidApexX: document.getElementById('solid-apex-x'),
+      solidApexZ: document.getElementById('solid-apex-z'),
+      solidTexture: document.getElementById('solid-texture-input'),
+      solidDelete: document.getElementById('btn-delete-solid'),
+      addPrism: document.getElementById('btn-add-prism'),
+      addPyramidUp: document.getElementById('btn-add-pyramid-up'),
+      addPyramidDown: document.getElementById('btn-add-pyramid-down'),
       summary: document.getElementById('inspector-summary'),
       coords: document.getElementById('editor-coords'),
       status: document.getElementById('editor-status'),
@@ -85,7 +110,6 @@ export class LevelEditor {
       resetButton: document.getElementById('btn-reset-level'),
     };
 
-    this.populateTextureSelects();
     this.bindUi();
     this.bindPointer();
     this.refreshInspector();
@@ -103,6 +127,8 @@ export class LevelEditor {
   getAffectedSectorIds() {
     const ids = new Set(this.selectedSectors);
     for (const vertex of this.selectedVertices.values()) ids.add(vertex.sectorId);
+    for (const key of this.selectedPolyhedra) ids.add(key.split('/')[0]);
+    for (const point of this.selectedSolidPoints.values()) ids.add(point.sectorId);
     return ids;
   }
 
@@ -132,6 +158,22 @@ export class LevelEditor {
         vertexIndex: null,
         multi: true,
       };
+    } else if (this.selectedSolidPoints.size > 0) {
+      const first = this.getAffectedSolidPoints()[0];
+      this.selection = {
+        sectorId: first?.sectorId || null,
+        polyhedronId: first?.solidId || null,
+        vertexIndex: null,
+        multi: this.selectedSolidPoints.size > 1,
+      };
+    } else if (this.selectedPolyhedra.size > 0) {
+      const first = this.getAffectedPolyhedra()[0];
+      this.selection = {
+        sectorId: first?.sector.id || null,
+        polyhedronId: first?.solid.id || null,
+        vertexIndex: null,
+        multi: this.selectedPolyhedra.size > 1,
+      };
     } else if (this.selectedSectors.size > 0) {
       this.selection = {
         sectorId: sectors[0]?.id || null,
@@ -145,15 +187,21 @@ export class LevelEditor {
 
   clearSelection() {
     this.selectedVertices.clear();
+    this.selectedSolidPoints.clear();
     this.selectedSectors.clear();
+    this.selectedPolyhedra.clear();
     this.selection = null;
   }
 
   selectSector(sectorId, additive = false) {
     if (!additive) {
       this.selectedVertices.clear();
+      this.selectedSolidPoints.clear();
       this.selectedSectors.clear();
+      this.selectedPolyhedra.clear();
     }
+    this.selectedPolyhedra.clear();
+    this.selectedSolidPoints.clear();
     if (!sectorId) {
       this.syncSelectionSnapshot();
       this.refreshInspector();
@@ -164,9 +212,78 @@ export class LevelEditor {
     this.refreshInspector();
   }
 
+  polyhedronKey(sectorId, polyhedronId) {
+    return `${sectorId}/${polyhedronId}`;
+  }
+
+  solidPointKey(point) {
+    return `solid:${point.sectorId}:${point.solidId}:${point.kind}:${point.index}`;
+  }
+
+  getAffectedSolidPoints() {
+    return [...this.selectedSolidPoints.values()];
+  }
+
+  selectSolidPoint(point, additive = false) {
+    if (!additive) {
+      this.selectedVertices.clear();
+      this.selectedSolidPoints.clear();
+      this.selectedSectors.clear();
+      this.selectedPolyhedra.clear();
+    }
+    this.selectedSolidPoints.set(this.solidPointKey(point), point);
+    this.syncSelectionSnapshot();
+    this.refreshInspector();
+  }
+
+  selectPoints(sectorEntries, solidEntries, additive = false) {
+    if (!additive) {
+      this.selectedVertices.clear();
+      this.selectedSolidPoints.clear();
+      this.selectedSectors.clear();
+      this.selectedPolyhedra.clear();
+    }
+    if (sectorEntries.length > 0 || solidEntries.length > 0) this.selectedSectors.clear();
+    for (const entry of sectorEntries) {
+      this.selectedVertices.set(this.vertexKey(entry.sectorId, entry.vertexIndex), entry);
+    }
+    for (const point of solidEntries) {
+      this.selectedSolidPoints.set(this.solidPointKey(point), point);
+    }
+    this.syncSelectionSnapshot();
+    this.refreshInspector();
+  }
+
+  getAffectedPolyhedra() {
+    const result = [];
+    for (const key of this.selectedPolyhedra) {
+      const [sectorId, polyhedronId] = key.split('/');
+      const sector = this.level.getSectorById(sectorId);
+      const solid = sector?.polyhedra?.find((item) => item.id === polyhedronId);
+      if (solid) result.push({ sector, solid });
+    }
+    return result;
+  }
+
+  selectPolyhedron(sectorId, polyhedronId, additive = false) {
+    const sector = this.level.getSectorById(sectorId);
+    if (!sector?.polyhedra?.some((solid) => solid.id === polyhedronId)) return;
+    if (!additive) {
+      this.selectedVertices.clear();
+      this.selectedSectors.clear();
+      this.selectedPolyhedra.clear();
+    }
+    this.selectedPolyhedra.add(this.polyhedronKey(sectorId, polyhedronId));
+    this.selectedSolidPoints.clear();
+    this.syncSelectionSnapshot();
+    this.refreshInspector();
+  }
+
   toggleVertexSelection(sectorId, vertexIndex) {
     const key = this.vertexKey(sectorId, vertexIndex);
     this.selectedSectors.clear();
+    this.selectedPolyhedra.clear();
+    this.selectedSolidPoints.clear();
     if (this.selectedVertices.has(key)) {
       this.selectedVertices.delete(key);
     } else {
@@ -179,7 +296,9 @@ export class LevelEditor {
   selectVertices(entries, additive = false) {
     if (!additive) {
       this.selectedVertices.clear();
+      this.selectedSolidPoints.clear();
       this.selectedSectors.clear();
+      this.selectedPolyhedra.clear();
     }
     if (entries.length > 0) this.selectedSectors.clear();
     for (const entry of entries) {
@@ -211,23 +330,13 @@ export class LevelEditor {
     this.refreshInspector();
   }
 
-  populateTextureSelects() {
-    const textures = this.texturePack.manifest.textures;
-    for (const select of [
-      this.dom.floorTexture,
-      this.dom.ceilingTexture,
-      this.dom.wallTexture,
-      this.dom.wallUpperTexture,
-      this.dom.wallLowerTexture,
-    ]) {
-      select.innerHTML = '';
-      for (const texture of textures) {
-        const option = document.createElement('option');
-        option.value = texture.id;
-        option.textContent = texture.label || texture.id;
-        select.appendChild(option);
-      }
-    }
+  textureLabel(textureId) {
+    if (!textureId) return 'Без текстуры';
+    return this.texturePack.get(textureId)?.label || textureId;
+  }
+
+  panoramaLabel(panoramaId) {
+    return this.panoramaPack?.get(panoramaId)?.label || (panoramaId ? panoramaId : 'НЕТ');
   }
 
   bindUi() {
@@ -268,36 +377,493 @@ export class LevelEditor {
 
     this.dom.floor.addEventListener('change', applySector);
     this.dom.ceiling.addEventListener('change', applySector);
-    this.dom.floorTexture.addEventListener('change', () => this.applyTexture('floor', this.dom.floorTexture.value));
-    this.dom.ceilingTexture.addEventListener('change', () => this.applyTexture('ceiling', this.dom.ceilingTexture.value));
-    this.dom.wallTexture.addEventListener('change', () => this.applyTexture('wall', this.dom.wallTexture.value));
-    this.dom.wallUpperTexture.addEventListener('change', () => this.applyTexture('wallUpper', this.dom.wallUpperTexture.value));
-    this.dom.wallLowerTexture.addEventListener('change', () => this.applyTexture('wallLower', this.dom.wallLowerTexture.value));
+    const textureSlots = [
+      ['floor', this.dom.floorTexture, 'ТЕКСТУРА ПОЛА'],
+      ['ceiling', this.dom.ceilingTexture, 'ТЕКСТУРА ПОТОЛКА'],
+      ['wall', this.dom.wallTexture, 'ТЕКСТУРА СТЕН'],
+      ['wallUpper', this.dom.wallUpperTexture, 'ТЕКСТУРА НАД ДВЕРЬЮ'],
+      ['wallLower', this.dom.wallLowerTexture, 'ТЕКСТУРА ПОД ДВЕРЬЮ'],
+    ];
+    for (const [surface, button, title] of textureSlots) {
+      button.addEventListener('click', () => {
+        if (!this.texturePicker) return;
+        const sectors = this.getAffectedSectors();
+        if (sectors.length === 0) return;
+        const values = this.getSurfaceTextures(surface, sectors);
+        const common = values.length > 0 && values.every((value) => value === values[0]) ? values[0] : null;
+        const panoramaValues = sectors.map((sector) => sector.panorama || null);
+        const panoramaCommon = panoramaValues.every((value) => value === panoramaValues[0])
+          ? panoramaValues[0]
+          : null;
+        this.texturePicker.open({
+          title,
+          target: sectors.length === 1 ? sectors[0].name : `СЕКТОРОВ: ${sectors.length}`,
+          current: common,
+          panoramaCurrent: panoramaCommon,
+          initialTab: 'normal',
+          allowPanorama: true,
+          allowEmptyTexture: true,
+          onSelect: (type, id) => {
+            if (type === 'texture') this.applyTexture(surface, id);
+            else if (type === 'empty') this.applyTexture(surface, null);
+            else if (type === 'panorama') this.applySurfacePanorama(surface, id);
+          },
+        });
+      });
+    }
+    this.dom.panorama.addEventListener('click', () => {
+      if (!this.texturePicker) return;
+      const sectors = this.getAffectedSectors();
+      if (sectors.length === 0) return;
+      const values = sectors.map((sector) => sector.panorama || null);
+      const common = values.every((value) => value === values[0]) ? values[0] : null;
+      this.texturePicker.open({
+        title: 'ОКРУЖЕНИЕ СЕКТОРА',
+        target: sectors.length === 1 ? sectors[0].name : `СЕКТОРОВ: ${sectors.length}`,
+        current: common,
+        panoramaCurrent: common,
+        initialTab: 'panorama',
+        allowPanorama: true,
+        panoramaOnly: true,
+        allowClear: true,
+        onSelect: (type, id) => {
+          if (type === 'panorama') this.applyPanorama(id);
+        },
+      });
+    });
     this.dom.name.addEventListener('input', () => {
       const sector = this.getSingleSector();
       if (!sector || !this.dom.name.value.trim()) return;
       sector.name = this.dom.name.value.slice(0, 64) || sector.id;
       this.onChanged({ topology: false, structure: false, reason: 'name' });
     });
+
+    this.dom.addPrism?.addEventListener('click', () => this.beginSolidDraw('prism'));
+    this.dom.addPyramidUp?.addEventListener('click', () => this.beginSolidDraw('pyramid_up'));
+    this.dom.addPyramidDown?.addEventListener('click', () => this.beginSolidDraw('pyramid_down'));
+    for (const input of [
+      this.dom.solidName,
+      this.dom.solidType,
+      this.dom.solidBottom,
+      this.dom.solidTop,
+      this.dom.solidAttachFloor,
+      this.dom.solidAttachCeiling,
+      this.dom.solidApexX,
+      this.dom.solidApexZ,
+    ]) {
+      input?.addEventListener('change', () => this.applySolidFields());
+    }
+    this.dom.solidHeight?.addEventListener('change', () => this.applySolidFields('height'));
+    this.dom.solidDelete?.addEventListener('click', () => this.deleteSelectedSolids());
+    this.dom.solidTexture?.addEventListener('click', () => {
+      const solids = this.selectedSolids();
+      if (solids.length === 0 || !this.texturePicker) return;
+      const first = solids[0].solid;
+      this.texturePicker.open({
+        title: 'ТЕКСТУРА ТЕЛА',
+        target: solids.length === 1 ? first.name : `ТЕЛ: ${solids.length}`,
+        current: first.wallMaterials[0]?.texture || null,
+        initialTab: 'normal',
+        allowPanorama: false,
+        onSelect: (type, id) => {
+          if (type === 'texture') this.applySolidTexture(id);
+        },
+      });
+    });
+  }
+
+  getSurfaceTextures(surface, sectors) {
+    if (surface === 'floor') return sectors.map((sector) => sector.floorMaterial.texture);
+    if (surface === 'ceiling') return sectors.map((sector) => sector.ceilingMaterial.texture);
+    if (surface === 'wall') return sectors.flatMap((sector) => sector.wallMaterials.map((material) => material.texture));
+    if (surface === 'wallUpper') return sectors.flatMap((sector) => sector.wallUpperMaterials.map((material) => material.texture));
+    if (surface === 'wallLower') return sectors.flatMap((sector) => sector.wallLowerMaterials.map((material) => material.texture));
+    return [];
+  }
+
+  applyMaterialBySurface(sector, surface, apply) {
+    if (surface === 'floor') {
+      apply(sector.floorMaterial);
+    } else if (surface === 'ceiling') {
+      apply(sector.ceilingMaterial);
+    } else if (surface === 'wall') {
+      for (const material of sector.wallMaterials) apply(material);
+    } else if (surface === 'wallUpper') {
+      for (const material of sector.wallUpperMaterials) apply(material);
+    } else if (surface === 'wallLower') {
+      for (const material of sector.wallLowerMaterials) apply(material);
+    }
   }
 
   applyTexture(surface, value) {
     const sectors = this.getAffectedSectors();
-    if (sectors.length === 0 || !value) return;
+    if (sectors.length === 0) return;
+    const animated = value ? Boolean(this.texturePack.get(value)?.animated) : false;
     for (const sector of sectors) {
-      if (surface === 'floor') {
-        sector.floorMaterial.texture = value;
-      } else if (surface === 'ceiling') {
-        sector.ceilingMaterial.texture = value;
-      } else if (surface === 'wall') {
-        for (const material of sector.wallMaterials) material.texture = value;
-      } else if (surface === 'wallUpper') {
-        for (const material of sector.wallUpperMaterials) material.texture = value;
-      } else if (surface === 'wallLower') {
-        for (const material of sector.wallLowerMaterials) material.texture = value;
+      this.applyMaterialBySurface(sector, surface, (material) => {
+        material.texture = value || null;
+        material.animated = animated;
+      });
+    }
+    this.markModified(value
+      ? `ТЕКСТУРА ИЗМЕНЕНА · СЕКТОРОВ: ${sectors.length}`
+      : `ТЕКСТУРА СНЯТА · СЕКТОРОВ: ${sectors.length}`);
+    this.refreshInspector();
+  }
+
+  applySurfacePanorama(surface, value) {
+    const sectors = this.getAffectedSectors();
+    if (sectors.length === 0) return;
+    for (const sector of sectors) {
+      sector.panorama = value || null;
+      this.applyMaterialBySurface(sector, surface, (material) => {
+        material.texture = null;
+        material.animated = false;
+      });
+    }
+    this.markModified(`ПАНОРАМА НАЗНАЧЕНА · СЕКТОРОВ: ${sectors.length}`);
+    this.refreshInspector();
+  }
+
+  applyPanorama(value) {
+    const sectors = this.getAffectedSectors();
+    if (sectors.length === 0) return;
+    for (const sector of sectors) sector.panorama = value || null;
+    this.markModified(`ОКРУЖЕНИЕ ИЗМЕНЕНО · СЕКТОРОВ: ${sectors.length}`);
+    this.refreshInspector();
+  }
+
+  beginSolidDraw(type) {
+    const sector = this.getSingleSector() || this.getAffectedSectors()[0];
+    if (!sector) {
+      this.setStatus('СНАЧАЛА ВЫБЕРИТЕ СЕКТОР');
+      return;
+    }
+    this.tool = 'solid';
+    this.solidDrawType = type;
+    this.solidOwnerSectorId = sector.id;
+    this.draftSolid = [];
+    this.draftPolygon = [];
+    this.marquee = null;
+    this.drag = null;
+    this.bodyDrag = null;
+    this.dom.selectTool.classList.remove('is-active');
+    this.dom.polygonTool.classList.remove('is-active');
+    this.dom.addPrism?.classList.toggle('is-active', type === 'prism');
+    this.dom.addPyramidUp?.classList.toggle('is-active', type === 'pyramid_up');
+    this.dom.addPyramidDown?.classList.toggle('is-active', type === 'pyramid_down');
+    this.setStatus(`КОНТУР ${type.toUpperCase()} · ТОЧКИ ТОЛЬКО ВНУТРИ «${sector.name.toUpperCase()}»`);
+  }
+
+  solidOwnerSector() {
+    return this.level.getSectorById(this.solidOwnerSectorId);
+  }
+
+  isPointInsideSector(point, sector, epsilon = 1e-3) {
+    if (!sector) return false;
+    if (pointInPolygon(point.x, point.z, sector.polygon)) return true;
+    const epsilonSq = epsilon * epsilon;
+    for (let i = 0; i < sector.polygon.length; i++) {
+      const a = sector.polygon[i];
+      const b = sector.polygon[(i + 1) % sector.polygon.length];
+      if (distanceToSegmentSquared(point.x, point.z, a.x, a.z, b.x, b.z) <= epsilonSq) {
+        return true;
       }
     }
-    this.markModified(`ТЕКСТУРА ИЗМЕНЕНА · СЕКТОРОВ: ${sectors.length}`);
+    return false;
+  }
+
+  isPointInsideSolidOwner(point) {
+    return this.isPointInsideSector(point, this.solidOwnerSector());
+  }
+
+  isPolygonInsideSector(points, sector) {
+    if (!sector) return false;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      if (!this.isPointInsideSector(a, sector)) return false;
+      // Sampling edge midpoints catches concave rooms where both endpoints
+      // are inside but the connecting side cuts through a wall.
+      for (let sample = 1; sample < 12; sample++) {
+        const t = sample / 12;
+        if (!this.isPointInsideSector({
+          x: a.x + (b.x - a.x) * t,
+          z: a.z + (b.z - a.z) * t,
+        }, sector)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  isPolygonInsideSolidOwner(points) {
+    return this.isPolygonInsideSector(points, this.solidOwnerSector());
+  }
+
+  addDraftSolidPoint(point) {
+    if (!this.isPointInsideSolidOwner(point)) {
+      this.setStatus('ТОЧКА ВНЕ ВЫДЕЛЕННОЙ КОМНАТЫ');
+      return false;
+    }
+    const previous = this.draftSolid[this.draftSolid.length - 1];
+    if (previous && Math.hypot(previous.x - point.x, previous.z - point.z) < 1e-4) return false;
+    this.draftSolid.push({ x: point.x, z: point.z });
+    this.setStatus(`ТОЧЕК ТЕЛА: ${this.draftSolid.length} · ENTER — ЗАВЕРШИТЬ`);
+    return true;
+  }
+
+  removeLastDraftSolidPoint() {
+    if (this.draftSolid.length === 0) return;
+    this.draftSolid.pop();
+    this.setStatus(this.draftSolid.length
+      ? `ТОЧЕК ТЕЛА: ${this.draftSolid.length} · ENTER — ЗАВЕРШИТЬ`
+      : 'ТОЧКА НАЧАЛА ТЕЛА');
+  }
+
+  cancelSolidDraw() {
+    this.draftSolid = [];
+    this.solidDrawType = null;
+    this.solidOwnerSectorId = null;
+    this.setTool('select');
+  }
+
+  finishSolidPolygon() {
+    const points = this.draftSolid.map((point) => ({ ...point }));
+    if (points.length > 1) {
+      const first = points[0];
+      const last = points[points.length - 1];
+      if (Math.hypot(first.x - last.x, first.z - last.z) < 1e-4) points.pop();
+    }
+    if (points.length < 3) {
+      this.setStatus('ТЕЛУ НУЖНО МИНИМУМ 3 ВЕРШИНЫ');
+      return;
+    }
+    if (Math.abs(polygonSignedArea(points)) < 0.05) {
+      this.setStatus('ПЛОЩАДЬ ТЕЛА СЛИШКОМ МАЛА');
+      return;
+    }
+    if (!isConvexPolygon(points)) {
+      this.setStatus('КОНТУР ТЕЛА ДОЛЖЕН БЫТЬ ВЫПУКЛЫМ');
+      return;
+    }
+    if (!this.isPolygonInsideSolidOwner(points)) {
+      this.setStatus('КОНТУР ВЫХОДИТ ЗА ВЫДЕЛЕННУЮ КОМНАТУ');
+      return;
+    }
+    const owner = this.level.getSectorById(this.solidOwnerSectorId)
+      || this.level.findSectorAt(points[0].x, points[0].z)
+      || this.getSingleSector();
+    if (!owner) {
+      this.setStatus('НЕ НАЙДЕН СЕКТОР ДЛЯ ТЕЛА');
+      return;
+    }
+    const center = points.reduce((acc, point) => {
+      acc.x += point.x;
+      acc.z += point.z;
+      return acc;
+    }, { x: 0, z: 0 });
+    center.x /= points.length;
+    center.z /= points.length;
+    const floor = owner.floorHeight;
+    const ceiling = owner.ceilingHeight;
+    const options = { polygon: points, apex: center };
+    if (this.solidDrawType === 'prism') {
+      Object.assign(options, { attachFloor: true, attachCeiling: false, bottomHeight: floor, topHeight: Math.min(ceiling, floor + 2.5) });
+    } else if (this.solidDrawType === 'pyramid_up') {
+      Object.assign(options, { attachFloor: true, attachCeiling: false, bottomHeight: floor, topHeight: Math.min(ceiling, floor + 3) });
+    } else {
+      Object.assign(options, { attachFloor: false, attachCeiling: true, bottomHeight: Math.max(floor, ceiling - 3), topHeight: ceiling });
+    }
+    const solid = this.level.createPolyhedron(owner.id, this.solidDrawType || 'prism', options);
+    this.solidDrawType = null;
+    this.solidOwnerSectorId = null;
+    this.draftSolid = [];
+    this.selectPolyhedron(owner.id, solid.id, false);
+    this.setTool('select');
+    this.setStatus(`СОЗДАНО ТЕЛО · ${solid.name}`);
+    this.markModified(`СОЗДАНО ТЕЛО · ${solid.name}`);
+  }
+
+  createSolid(type) {
+    const sector = this.getSingleSector() || this.getAffectedSectors()[0];
+    if (!sector) {
+      this.setStatus('СНАЧАЛА ВЫБЕРИТЕ СЕКТОР');
+      return;
+    }
+    const center = this.level.getSectorCenter(sector);
+    const polygon = sector.polygon.map((point) => ({
+      x: center.x + (point.x - center.x) * 0.62,
+      z: center.z + (point.z - center.z) * 0.62,
+    }));
+    if (!isConvexPolygon(polygon)) {
+      this.setStatus('АВТОМАТИЧЕСКИЙ КОНТУР НЕВЫПУКЛЫЙ — НАРИСУЙТЕ ТЕЛО ВРУЧНУЮ');
+      return;
+    }
+    if (!this.isPolygonInsideSector(polygon, sector)) {
+      this.setStatus('КОНТУР ВЫХОДИТ ЗА ВЫДЕЛЕННУЮ КОМНАТУ');
+      return;
+    }
+    const floor = sector.floorHeight;
+    const ceiling = sector.ceilingHeight;
+    const options = { polygon, apex: { ...center } };
+    if (type === 'prism') {
+      Object.assign(options, {
+        attachFloor: true,
+        attachCeiling: false,
+        bottomHeight: floor,
+        topHeight: Math.min(ceiling, floor + 2.5),
+      });
+    } else if (type === 'pyramid_up') {
+      Object.assign(options, {
+        attachFloor: true,
+        attachCeiling: false,
+        bottomHeight: floor,
+        topHeight: Math.min(ceiling, floor + 3),
+      });
+    } else {
+      Object.assign(options, {
+        attachFloor: false,
+        attachCeiling: true,
+        bottomHeight: Math.max(floor, ceiling - 3),
+        topHeight: ceiling,
+      });
+    }
+    const solid = this.level.createPolyhedron(sector.id, type, options);
+    this.selectPolyhedron(sector.id, solid.id, false);
+    this.markModified(`СОЗДАНО ТЕЛО · ${solid.name}`);
+    this.setStatus(`СОЗДАНО ТЕЛО · ${solid.name}`);
+  }
+
+  selectedSolids() {
+    return this.getAffectedPolyhedra();
+  }
+
+  applySolidFields(source = 'all') {
+    const solids = this.selectedSolids();
+    if (solids.length === 0) return;
+
+    if (source === 'height') {
+      const heightInput = Number(this.dom.solidHeight.value);
+      if (!Number.isFinite(heightInput)) return;
+      for (const { sector, solid } of solids) {
+        if (solid.attachFloor && solid.attachCeiling) continue;
+        const current = this.level.getPolyhedronHeights(solid, sector);
+        const maxHeight = Math.max(0, sector.ceilingHeight - sector.floorHeight);
+        const height = clamp(heightInput, 0, maxHeight);
+        if (solid.attachFloor) {
+          solid.topHeight = clamp(current.bottom + height, sector.floorHeight, sector.ceilingHeight);
+        } else if (solid.attachCeiling) {
+          solid.bottomHeight = clamp(current.top - height, sector.floorHeight, sector.ceilingHeight);
+        } else {
+          solid.topHeight = clamp(current.bottom + height, sector.floorHeight, sector.ceilingHeight);
+        }
+        if (solid.topHeight < solid.bottomHeight) solid.topHeight = solid.bottomHeight;
+      }
+      this.markModified('ВЫСОТА ТЕЛА ИЗМЕНЕНА');
+      this.refreshSolidInspector();
+      return;
+    }
+
+    const type = this.dom.solidType.value;
+    const name = this.dom.solidName.value.trim();
+    const bottomInput = this.dom.solidBottom.value.trim();
+    const topInput = this.dom.solidTop.value.trim();
+    const bottomValue = bottomInput === '' ? null : Number(bottomInput);
+    const topValue = topInput === '' ? null : Number(topInput);
+    const apexX = Number(this.dom.solidApexX.value);
+    const apexZ = Number(this.dom.solidApexZ.value);
+    const attachFloor = this.dom.solidAttachFloor.checked;
+    const attachCeiling = this.dom.solidAttachCeiling.checked;
+
+    for (const { sector, solid } of solids) {
+      solid.type = ['prism', 'pyramid_up', 'pyramid_down'].includes(type) ? type : solid.type;
+      if (name) solid.name = name.slice(0, 64);
+      const current = this.level.getPolyhedronHeights(solid, sector);
+      if (Number.isFinite(bottomValue)) solid.bottomHeight = clamp(bottomValue, sector.floorHeight, sector.ceilingHeight);
+      else solid.bottomHeight = current.bottom;
+      if (Number.isFinite(topValue)) solid.topHeight = clamp(topValue, sector.floorHeight, sector.ceilingHeight);
+      else solid.topHeight = current.top;
+      solid.attachFloor = attachFloor;
+      solid.attachCeiling = attachCeiling;
+      if (solid.topHeight < solid.bottomHeight) solid.topHeight = solid.bottomHeight;
+      if (Number.isFinite(apexX)) solid.apex.x = apexX;
+      if (Number.isFinite(apexZ)) solid.apex.z = apexZ;
+    }
+    this.markModified('МНОГОГРАННИК ИЗМЕНЁН');
+    this.refreshSolidInspector();
+  }
+
+  refreshSolidInspector() {
+    if (!this.dom.solidInspector) return;
+    const solids = this.selectedSolids();
+    if (solids.length === 0) {
+      this.dom.solidInspector.style.display = 'none';
+      return;
+    }
+    this.dom.solidInspector.style.display = '';
+    const first = solids[0];
+    this.dom.solidSummary.textContent = solids.length === 1
+      ? `${first.solid.name.toUpperCase()} · ${first.solid.polygon.length} ВЕРШИН · ${first.solid.type.toUpperCase()}`
+      : `ТЕЛ: ${solids.length}`;
+    this.dom.solidName.value = solids.every(({ solid }) => solid.name === first.solid.name) ? first.solid.name : '';
+    this.dom.solidType.value = solids.every(({ solid }) => solid.type === first.solid.type) ? first.solid.type : 'prism';
+    const heights = solids.map(({ sector, solid }) => this.level.getPolyhedronHeights(solid, sector));
+    const firstHeights = heights[0];
+    const allBottom = solids.every(({ solid }) => solid.attachFloor);
+    const allCeiling = solids.every(({ solid }) => solid.attachCeiling);
+    this.dom.solidAttachFloor.checked = allBottom;
+    this.dom.solidAttachCeiling.checked = allCeiling;
+    this.dom.solidBottom.value = String(Number(firstHeights.bottom.toFixed(3)));
+    this.dom.solidTop.value = String(Number(firstHeights.top.toFixed(3)));
+    this.dom.solidBottom.disabled = allBottom;
+    this.dom.solidTop.disabled = allCeiling;
+    this.dom.solidHeight.value = String(Number(Math.max(0, firstHeights.top - firstHeights.bottom).toFixed(3)));
+    this.dom.solidHeight.disabled = allBottom && allCeiling;
+    this.dom.solidApexX.value = String(Number(first.solid.apex.x.toFixed(3)));
+    this.dom.solidApexZ.value = String(Number(first.solid.apex.z.toFixed(3)));
+    const apexDisabled = solids.every(({ solid }) => solid.type === 'prism');
+    this.dom.solidApexX.disabled = apexDisabled;
+    this.dom.solidApexZ.disabled = apexDisabled;
+    const labels = solids.flatMap(({ solid }) => [
+      ...solid.wallMaterials.map((material) => this.textureLabel(material.texture)),
+      this.textureLabel(solid.topMaterial.texture),
+      this.textureLabel(solid.bottomMaterial.texture),
+    ]);
+    const common = labels.length > 0 && labels.every((label) => label === labels[0]) ? labels[0] : '—';
+    this.dom.solidTexture.textContent = common;
+    this.dom.solidTexture.title = common;
+  }
+
+  applySolidTexture(textureId) {
+    const solids = this.selectedSolids();
+    if (solids.length === 0) return;
+    const animated = Boolean(this.texturePack.get(textureId)?.animated);
+    for (const { solid } of solids) {
+      for (const material of solid.wallMaterials) {
+        material.texture = textureId;
+        material.animated = animated;
+      }
+      solid.topMaterial.texture = textureId;
+      solid.topMaterial.animated = animated;
+      solid.bottomMaterial.texture = textureId;
+      solid.bottomMaterial.animated = animated;
+    }
+    this.markModified('ТЕКСТУРА ТЕЛА ИЗМЕНЕНА');
+    this.refreshSolidInspector();
+  }
+
+  deleteSelectedSolids() {
+    const solids = this.selectedSolids();
+    if (solids.length === 0) return;
+    for (const { sector, solid } of solids) {
+      this.level.removePolyhedronById(sector.id, solid.id);
+    }
+    this.selectedPolyhedra.clear();
+    this.selectedSolidPoints.clear();
+    this.refreshInspector();
+    this.markModified(`УДАЛЕНО ТЕЛ: ${solids.length}`);
   }
 
   bindPointer() {
@@ -309,7 +875,23 @@ export class LevelEditor {
       const point = this.eventPoint(event);
       this.updateMouse(point.x, point.y);
 
-      if (event.button === 1 || event.button === 2) {
+      if (event.button === 1) {
+        if (this.selectedSectors.size > 0 || this.selectedPolyhedra.size > 0) {
+          event.preventDefault();
+          const world = this.screenToWorld(point.x, point.y);
+          this.startBodyDrag(world.x, world.z);
+          canvas.setPointerCapture(event.pointerId);
+          canvas.style.cursor = 'grabbing';
+          return;
+        }
+        event.preventDefault();
+        this.panDrag = { x: point.x, y: point.y, panX: this.pan.x, panZ: this.pan.z };
+        canvas.setPointerCapture(event.pointerId);
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
+
+      if (event.button === 2) {
         event.preventDefault();
         this.panDrag = { x: point.x, y: point.y, panX: this.pan.x, panZ: this.pan.z };
         canvas.setPointerCapture(event.pointerId);
@@ -318,6 +900,27 @@ export class LevelEditor {
       }
 
       if (event.button !== 0) return;
+
+      if (this.tool === 'solid') {
+        const firstScreen = this.draftSolid.length >= 3
+          ? this.worldToScreen(this.draftSolid[0].x, this.draftSolid[0].z)
+          : null;
+        if (firstScreen && Math.hypot(firstScreen.x - point.x, firstScreen.y - point.y) <= NODE_HIT_RADIUS + 2) {
+          this.finishSolidPolygon();
+          return;
+        }
+        const candidates = this.findPointCandidates(point.x, point.y);
+        if (candidates.length > 0) {
+          this.addDraftSolidPoint({ x: candidates[0].x, z: candidates[0].z });
+        } else {
+          const world = this.screenToWorld(point.x, point.y);
+          this.addDraftSolidPoint({
+            x: snap(world.x, event.altKey ? SNAP_STEP / 8 : SNAP_STEP),
+            z: snap(world.z, event.altKey ? SNAP_STEP / 8 : SNAP_STEP),
+          });
+        }
+        return;
+      }
 
       if (this.tool === 'polygon') {
         const firstScreen = this.draftPolygon.length >= 3
@@ -335,31 +938,43 @@ export class LevelEditor {
         } else {
           const world = this.screenToWorld(point.x, point.y);
           this.addDraftPoint({
-            x: snap(world.x, event.altKey ? 0.05 : SNAP_STEP),
-            z: snap(world.z, event.altKey ? 0.05 : SNAP_STEP),
+            x: snap(world.x, event.altKey ? SNAP_STEP / 8 : SNAP_STEP),
+            z: snap(world.z, event.altKey ? SNAP_STEP / 8 : SNAP_STEP),
           });
         }
         return;
       }
 
-      const node = this.findNodeAt(point.x, point.y);
-      if (node) {
-        const sector = this.level.sectors[node.sectorIndex];
+      const candidates = this.findPointCandidates(point.x, point.y);
+      if (candidates.length > 0) {
+        let chosen = candidates.find((candidate) => this.isPointCandidateSelected(candidate))
+          || candidates[0];
         if (event.shiftKey) {
-          this.toggleVertexSelection(sector.id, node.vertexIndex);
-          this.setStatus(`ВЫДЕЛЕНО ВЕРШИН: ${this.selectedVertices.size}`);
-          return;
-        }
-
-        if (!this.isVertexSelected(sector.id, node.vertexIndex)) {
-          this.selectVertices([{ sectorId: sector.id, vertexIndex: node.vertexIndex }], false);
+          chosen = candidates[0];
+          this.selectPointCandidate(chosen, true);
+        } else if (this.selectedVertices.size + this.selectedSolidPoints.size > 1
+          && this.isPointCandidateSelected(chosen)) {
+          // Keep a multi-point selection and drag the whole group.
+        } else {
+          const currentKey = this.currentPointKey();
+          const currentIndex = currentKey
+            ? candidates.findIndex((candidate) => candidate.key === currentKey)
+            : -1;
+          chosen = candidates[(currentIndex + 1) % candidates.length];
+          this.selectPointCandidate(chosen, false);
         }
         const world = this.screenToWorld(point.x, point.y);
-        this.startGroupDrag(world.x, world.z, sector.polygon[node.vertexIndex]);
+        this.startGroupDrag(world.x, world.z, { x: chosen.x, z: chosen.z });
         canvas.setPointerCapture(event.pointerId);
         canvas.style.cursor = 'move';
-        this.refreshInspector();
-        this.setStatus(`ПЕРЕТАСКИВАНИЕ: ${this.selectedVertices.size} ВЕРШ.`);
+        this.setStatus(`ПЕРЕТАСКИВАНИЕ ТОЧЕК: ${this.selectedVertices.size + this.selectedSolidPoints.size}`);
+        return;
+      }
+
+      const polyHit = this.findPolyhedronAt(point.x, point.y);
+      if (polyHit) {
+        this.selectPolyhedron(polyHit.sectorId, polyHit.solid.id, event.shiftKey);
+        this.setStatus(`ВЫБРАНО ТЕЛО · ${polyHit.solid.name}`);
         return;
       }
 
@@ -387,7 +1002,7 @@ export class LevelEditor {
         return;
       }
 
-      if (this.tool === 'polygon') {
+      if (this.tool === 'polygon' || this.tool === 'solid') {
         this.hover = this.findHover(point.x, point.y);
         this.canvas.style.cursor = 'crosshair';
         return;
@@ -402,27 +1017,74 @@ export class LevelEditor {
         return;
       }
 
-      if (this.drag) {
+      if (this.bodyDrag) {
         const world = this.screenToWorld(point.x, point.y);
-        let dx = world.x - this.drag.startWorldX;
-        let dz = world.z - this.drag.startWorldZ;
-        if (!event.altKey) {
-          // Snap the grabbed vertex to the visible grid instead of snapping
-          // only the mouse delta. This re-aligns points inserted into angled
-          // edges, which otherwise keep a permanent fractional offset.
-          const targetX = snap(this.drag.anchorX + dx);
-          const targetZ = snap(this.drag.anchorZ + dz);
-          dx = targetX - this.drag.anchorX;
-          dz = targetZ - this.drag.anchorZ;
+        let dx = world.x - this.bodyDrag.startWorldX;
+        let dz = world.z - this.bodyDrag.startWorldZ;
+        const step = event.altKey ? SNAP_STEP / 8 : SNAP_STEP;
+        dx = snap(this.bodyDrag.anchorX + dx, step) - this.bodyDrag.anchorX;
+        dz = snap(this.bodyDrag.anchorZ + dz, step) - this.bodyDrag.anchorZ;
+        for (const item of this.bodyDrag.sectors) {
+          for (const entry of item.points) {
+            entry.point.x = entry.x + dx;
+            entry.point.z = entry.z + dz;
+          }
         }
-        this.level.moveVertices(this.drag.originals, dx, dz);
-        this.markModified('ГЕОМЕТРИЯ ИЗМЕНЕНА');
+        for (const item of this.bodyDrag.solids) {
+          for (const entry of item.points) {
+            entry.point.x = entry.x + dx;
+            entry.point.z = entry.z + dz;
+          }
+          item.solid.apex.x = item.apex.x + dx;
+          item.solid.apex.z = item.apex.z + dz;
+        }
+        this.level.rebuildTopology();
+        this.markModified('ПЕРЕМЕЩЕНИЕ ОБЪЕКТОВ');
         this.refreshInspector(false);
         return;
       }
 
+      if (this.drag) {
+        const world = this.screenToWorld(point.x, point.y);
+        let dx = world.x - this.drag.startWorldX;
+        let dz = world.z - this.drag.startWorldZ;
+        {
+          // Snap the grabbed vertex to the visible grid instead of snapping
+          // only the mouse delta. This re-aligns points inserted into angled
+          // edges, which otherwise keep a permanent fractional offset.
+          const step = event.altKey ? SNAP_STEP / 8 : SNAP_STEP;
+          const targetX = snap(this.drag.anchorX + dx, step);
+          const targetZ = snap(this.drag.anchorZ + dz, step);
+          dx = targetX - this.drag.anchorX;
+          dz = targetZ - this.drag.anchorZ;
+        }
+        if (this.drag.originals.length > 0) {
+          this.level.moveVertices(this.drag.originals, dx, dz);
+        }
+        for (const item of this.drag.solidOriginals || []) {
+          item.point.x = item.x + dx;
+          item.point.z = item.z + dz;
+        }
+        const touchedSolids = new Set((this.drag.solidOriginals || []).map((item) => item.solid));
+        if ([...touchedSolids].some((solid) => !isConvexPolygon(solid.polygon))) {
+          if (this.drag.originals.length > 0) this.level.moveVertices(this.drag.originals, 0, 0);
+          for (const item of this.drag.solidOriginals || []) {
+            item.point.x = item.x;
+            item.point.z = item.z;
+          }
+          this.setStatus('КОНТУР ТЕЛА ДОЛЖЕН БЫТЬ ВЫПУКЛЫМ');
+          return;
+        }
+        this.markModified('ГЕОМЕТРИЯ ИЗМЕНЕНА');
+        this.refreshInspector(false);
+        if (this.drag.solidOriginals?.length) this.refreshSolidInspector();
+        return;
+      }
+
       this.hover = this.findHover(point.x, point.y);
-      this.canvas.style.cursor = this.hover?.kind === 'node' ? 'move' : 'crosshair';
+      this.canvas.style.cursor = this.hover?.kind === 'point'
+        ? 'move'
+        : (this.hover?.kind === 'poly' ? 'pointer' : 'crosshair');
     });
 
     const endPointer = (event) => {
@@ -430,6 +1092,12 @@ export class LevelEditor {
       if (this.panDrag) {
         this.panDrag = null;
         this.canvas.style.cursor = 'crosshair';
+        return;
+      }
+      if (this.bodyDrag) {
+        this.bodyDrag = null;
+        this.canvas.style.cursor = 'crosshair';
+        this.markModified('ОБЪЕКТЫ ПЕРЕМЕЩЕНЫ');
         return;
       }
       if (this.marquee) {
@@ -447,11 +1115,22 @@ export class LevelEditor {
         this.drag = null;
         this.canvas.style.cursor = 'crosshair';
         const cleanup = this.level.cleanupDegenerateSectors();
-        if (cleanup.changed) {
-          this.clearSelection();
+        const solidCleanup = this.level.cleanupDegeneratePolyhedra();
+        if (cleanup.changed || solidCleanup.changed) {
+          if (cleanup.changed) {
+            this.clearSelection();
+          } else {
+            this.selectedSolidPoints.clear();
+            for (const removedId of solidCleanup.removedSolidIds) {
+              for (const key of [...this.selectedPolyhedra]) {
+                if (key.endsWith(`/${removedId}`)) this.selectedPolyhedra.delete(key);
+              }
+            }
+            this.syncSelectionSnapshot();
+          }
           this.refreshInspector();
-          this.markModified(cleanup.removedSectorIds.length > 0
-            ? 'СЕКТОР ВЫРОДИЛСЯ И УДАЛЁН'
+          this.markModified(cleanup.removedSectorIds.length > 0 || solidCleanup.removedSolidIds.length > 0
+            ? 'ВЫРОДИВШАЯСЯ ГЕОМЕТРИЯ УДАЛЕНА'
             : 'СОВПАВШИЕ ТОЧКИ УДАЛЕНЫ');
         } else {
           this.markModified('ГЕОМЕТРИЯ ИЗМЕНЕНА');
@@ -462,15 +1141,21 @@ export class LevelEditor {
     canvas.addEventListener('pointerup', endPointer);
     canvas.addEventListener('pointercancel', () => {
       this.panDrag = null;
+      this.bodyDrag = null;
       this.drag = null;
       this.marquee = null;
       this.canvas.style.cursor = 'crosshair';
     });
 
     canvas.addEventListener('dblclick', (event) => {
-      if (!this.active || this.tool !== 'polygon' || this.draftPolygon.length < 3) return;
-      event.preventDefault();
-      this.finishPolygon();
+      if (!this.active) return;
+      if (this.tool === 'solid' && this.draftSolid.length >= 3) {
+        event.preventDefault();
+        this.finishSolidPolygon();
+      } else if (this.tool === 'polygon' && this.draftPolygon.length >= 3) {
+        event.preventDefault();
+        this.finishPolygon();
+      }
     });
 
     canvas.addEventListener('wheel', (event) => {
@@ -505,6 +1190,52 @@ export class LevelEditor {
     }
   }
 
+  startBodyDrag(startWorldX, startWorldZ) {
+    const sectors = [];
+    const solids = new Map();
+    for (const sectorId of this.selectedSectors) {
+      const sector = this.level.getSectorById(sectorId);
+      if (!sector) continue;
+      sectors.push({
+        sector,
+        points: sector.polygon.map((point) => ({ point, x: point.x, z: point.z })),
+      });
+      for (const solid of sector.polyhedra || []) {
+        solids.set(this.polyhedronKey(sector.id, solid.id), {
+          solid,
+          points: solid.polygon.map((point) => ({ point, x: point.x, z: point.z })),
+          apex: { x: solid.apex.x, z: solid.apex.z },
+        });
+      }
+    }
+    for (const { sector, solid } of this.getAffectedPolyhedra()) {
+      const key = this.polyhedronKey(sector.id, solid.id);
+      if (solids.has(key)) continue;
+      solids.set(key, {
+        solid,
+        points: solid.polygon.map((point) => ({ point, x: point.x, z: point.z })),
+        apex: { x: solid.apex.x, z: solid.apex.z },
+      });
+    }
+    const anchorSector = sectors[0];
+    const anchorSolid = [...solids.values()][0];
+    const anchorPoint = anchorSector?.points[0]?.point
+      || anchorSolid?.points[0]?.point
+      || anchorSolid?.solid.apex
+      || null;
+    this.bodyDrag = {
+      startWorldX,
+      startWorldZ,
+      anchorX: anchorPoint?.x ?? startWorldX,
+      anchorZ: anchorPoint?.z ?? startWorldZ,
+      sectors,
+      solids: [...solids.values()],
+    };
+    this.setStatus(this.selectedSectors.size > 0
+      ? `ПЕРЕТАСКИВАНИЕ КОМНАТ: ${this.selectedSectors.size}`
+      : `ПЕРЕТАСКИВАНИЕ ТЕЛ: ${this.selectedPolyhedra.size}`);
+  }
+
   startGroupDrag(startWorldX, startWorldZ, anchorPoint) {
     const seen = new Set();
     const originals = [];
@@ -518,12 +1249,30 @@ export class LevelEditor {
         originals.push(item);
       }
     }
+    const solidOriginals = [];
+    for (const entry of this.selectedSolidPoints.values()) {
+      const sector = this.level.getSectorById(entry.sectorId);
+      const solid = sector?.polyhedra?.find((item) => item.id === entry.solidId);
+      const point = entry.kind === 'apex' ? solid?.apex : solid?.polygon?.[entry.index];
+      if (!point) continue;
+      solidOriginals.push({
+        sectorId: entry.sectorId,
+        solidId: entry.solidId,
+        kind: entry.kind,
+        index: entry.index,
+        x: point.x,
+        z: point.z,
+        point,
+        solid,
+      });
+    }
     this.drag = {
       startWorldX,
       startWorldZ,
       anchorX: anchorPoint?.x ?? startWorldX,
       anchorZ: anchorPoint?.z ?? startWorldZ,
       originals,
+      solidOriginals,
     };
   }
 
@@ -547,6 +1296,7 @@ export class LevelEditor {
     const minY = Math.min(marquee.startY, marquee.currentY);
     const maxY = Math.max(marquee.startY, marquee.currentY);
     const entries = [];
+    const solidEntries = [];
 
     for (const sector of this.level.sectors) {
       for (let vertexIndex = 0; vertexIndex < sector.polygon.length; vertexIndex++) {
@@ -556,13 +1306,33 @@ export class LevelEditor {
           entries.push({ sectorId: sector.id, vertexIndex });
         }
       }
+      for (const solid of sector.polyhedra || []) {
+        solid.polygon.forEach((point, index) => {
+          const screen = this.worldToScreen(point.x, point.z);
+          if (screen.x >= minX && screen.x <= maxX && screen.y >= minY && screen.y <= maxY) {
+            solidEntries.push({
+              sectorId: sector.id,
+              solidId: solid.id,
+              kind: 'vertex',
+              index,
+            });
+          }
+        });
+        if (solid.type !== 'prism') {
+          const screen = this.worldToScreen(solid.apex.x, solid.apex.z);
+          if (screen.x >= minX && screen.x <= maxX && screen.y >= minY && screen.y <= maxY) {
+            solidEntries.push({ sectorId: sector.id, solidId: solid.id, kind: 'apex', index: -1 });
+          }
+        }
+      }
     }
 
-    this.selectVertices(entries, marquee.additive);
-    if (entries.length === 0 && !marquee.additive) {
+    this.selectPoints(entries, solidEntries, marquee.additive);
+    const total = entries.length + solidEntries.length;
+    if (total === 0 && !marquee.additive) {
       this.setStatus('НИЧЕГО НЕ ВЫБРАНО');
     } else {
-      this.setStatus(`ВЫДЕЛЕНО ВЕРШИН: ${this.selectedVertices.size} · СЕКТОРОВ: ${this.getAffectedSectors().length}`);
+      this.setStatus(`ВЫДЕЛЕНО ТОЧЕК: ${this.selectedVertices.size + this.selectedSolidPoints.size} · СЕКТОРОВ: ${this.getAffectedSectors().length}`);
     }
   }
 
@@ -661,7 +1431,13 @@ export class LevelEditor {
     this.tool = tool;
     this.dom.selectTool.classList.toggle('is-active', tool === 'select');
     this.dom.polygonTool.classList.toggle('is-active', tool === 'polygon');
+    this.dom.addPrism?.classList.remove('is-active');
+    this.dom.addPyramidUp?.classList.remove('is-active');
+    this.dom.addPyramidDown?.classList.remove('is-active');
     this.draftPolygon = [];
+    this.draftSolid = [];
+    this.solidDrawType = null;
+    this.solidOwnerSectorId = null;
     this.marquee = null;
     this.drag = null;
     this.setStatus(tool === 'polygon'
@@ -681,19 +1457,27 @@ export class LevelEditor {
       this.setTool('polygon');
       event.preventDefault();
     } else if (event.code === 'Insert') {
-      this.insertPointAtMouse(event.altKey ? 0.05 : SNAP_STEP);
+      this.insertPointAtMouse(event.altKey ? SNAP_STEP / 8 : SNAP_STEP);
       event.preventDefault();
     } else if (event.code === 'Enter' && this.tool === 'polygon') {
       this.finishPolygon();
       event.preventDefault();
+    } else if (event.code === 'Enter' && this.tool === 'solid') {
+      this.finishSolidPolygon();
+      event.preventDefault();
     } else if (event.code === 'Backspace' && this.tool === 'polygon') {
       this.removeLastDraftPoint();
+      event.preventDefault();
+    } else if (event.code === 'Backspace' && this.tool === 'solid') {
+      this.removeLastDraftSolidPoint();
       event.preventDefault();
     } else if (event.code === 'Delete' || event.code === 'Backspace') {
       this.deleteSelected();
       event.preventDefault();
     } else if (event.code === 'Escape') {
-      if (this.tool === 'polygon' && this.draftPolygon.length > 0) {
+      if (this.tool === 'solid') {
+        this.cancelSolidDraw();
+      } else if (this.tool === 'polygon' && this.draftPolygon.length > 0) {
         this.cancelPolygon();
       } else {
         this.clearSelection();
@@ -706,6 +1490,14 @@ export class LevelEditor {
   }
 
   deleteSelected() {
+    if (this.selectedSolidPoints.size > 0) {
+      this.setStatus('ЧТОБЫ УДАЛИТЬ ТОЧКУ, СОВМЕСТИТЕ ЕЁ С СОСЕДНЕЙ');
+      return;
+    }
+    if (this.selectedPolyhedra.size > 0) {
+      this.deleteSelectedSolids();
+      return;
+    }
     const ids = [...this.getAffectedSectorIds()];
     if (ids.length === 0) return;
     if (ids.length >= this.level.sectors.length) {
@@ -726,14 +1518,41 @@ export class LevelEditor {
     input.placeholder = same ? '' : '—';
   }
 
-  setCommonSelect(select, values) {
-    const first = values[0];
-    const same = values.every((value) => value === first);
-    if (same && [...select.options].some((option) => option.value === first)) {
-      select.value = first;
-    } else {
-      select.selectedIndex = -1;
+  surfaceMaterials(surface, sectors) {
+    if (surface === 'floor') return sectors.map((sector) => ({ sector, material: sector.floorMaterial }));
+    if (surface === 'ceiling') return sectors.map((sector) => ({ sector, material: sector.ceilingMaterial }));
+    if (surface === 'wall') {
+      return sectors.flatMap((sector) => sector.wallMaterials.map((material) => ({ sector, material })));
     }
+    if (surface === 'wallUpper') {
+      return sectors.flatMap((sector) => sector.wallUpperMaterials.map((material) => ({ sector, material })));
+    }
+    if (surface === 'wallLower') {
+      return sectors.flatMap((sector) => sector.wallLowerMaterials.map((material) => ({ sector, material })));
+    }
+    return [];
+  }
+
+  effectiveTextureLabel(sector, material) {
+    if (material.texture) return this.textureLabel(material.texture);
+    if (sector.panorama) return `↳ ${this.panoramaLabel(sector.panorama)}`;
+    return 'Без текстуры';
+  }
+
+  setTextureButton(button, sectors, surface) {
+    const labels = this.surfaceMaterials(surface, sectors)
+      .map(({ sector, material }) => this.effectiveTextureLabel(sector, material));
+    const first = labels[0];
+    const same = labels.length > 0 && labels.every((value) => value === first);
+    button.textContent = same ? first : '—';
+    button.title = same ? first : 'Разные текстуры';
+  }
+
+  setPanoramaButton(button, values) {
+    const first = values[0] ?? null;
+    const same = values.length > 0 && values.every((value) => (value ?? null) === first);
+    button.textContent = same ? this.panoramaLabel(first) : '—';
+    button.title = same ? this.panoramaLabel(first) : 'Разные окружения';
   }
 
   refreshInspector(updateFields = true) {
@@ -741,6 +1560,7 @@ export class LevelEditor {
     if (sectors.length === 0) {
       this.dom.empty.style.display = '';
       this.dom.fields.style.display = 'none';
+      if (this.dom.solidInspector) this.dom.solidInspector.style.display = 'none';
       return;
     }
     this.dom.empty.style.display = 'none';
@@ -757,14 +1577,13 @@ export class LevelEditor {
 
     this.setCommonNumber(this.dom.floor, sectors.map((sector) => sector.floorHeight));
     this.setCommonNumber(this.dom.ceiling, sectors.map((sector) => sector.ceilingHeight));
-    this.setCommonSelect(this.dom.floorTexture, sectors.map((sector) => sector.floorMaterial.texture));
-    this.setCommonSelect(this.dom.ceilingTexture, sectors.map((sector) => sector.ceilingMaterial.texture));
-    const wallTextures = sectors.flatMap((sector) => sector.wallMaterials.map((material) => material.texture));
-    this.setCommonSelect(this.dom.wallTexture, wallTextures);
-    const upperTextures = sectors.flatMap((sector) => sector.wallUpperMaterials.map((material) => material.texture));
-    const lowerTextures = sectors.flatMap((sector) => sector.wallLowerMaterials.map((material) => material.texture));
-    this.setCommonSelect(this.dom.wallUpperTexture, upperTextures);
-    this.setCommonSelect(this.dom.wallLowerTexture, lowerTextures);
+    this.setTextureButton(this.dom.floorTexture, sectors, 'floor');
+    this.setTextureButton(this.dom.ceilingTexture, sectors, 'ceiling');
+    this.setTextureButton(this.dom.wallTexture, sectors, 'wall');
+    this.setTextureButton(this.dom.wallUpperTexture, sectors, 'wallUpper');
+    this.setTextureButton(this.dom.wallLowerTexture, sectors, 'wallLower');
+    this.setPanoramaButton(this.dom.panorama, sectors.map((sector) => sector.panorama || null));
+    this.refreshSolidInspector();
   }
 
   markModified(message) {
@@ -891,6 +1710,155 @@ export class LevelEditor {
     return best;
   }
 
+  findPointCandidates(screenX, screenY) {
+    const candidates = [];
+    const radiusSq = NODE_HIT_RADIUS * NODE_HIT_RADIUS;
+    const pushCandidate = (candidate, x, z) => {
+      const screen = this.worldToScreen(x, z);
+      const distanceSq = (screen.x - screenX) ** 2 + (screen.y - screenY) ** 2;
+      if (distanceSq <= radiusSq) candidates.push({ ...candidate, distanceSq, x, z });
+    };
+
+    for (const sector of this.level.sectors) {
+      sector.polygon.forEach((point, index) => {
+        pushCandidate({
+          kind: 'sector',
+          key: `sector:${sector.id}:${index}`,
+          sectorId: sector.id,
+          vertexIndex: index,
+        }, point.x, point.z);
+      });
+    }
+    for (const sector of this.level.sectors) {
+      for (const solid of sector.polyhedra || []) {
+        solid.polygon.forEach((point, index) => {
+          pushCandidate({
+            kind: 'solid',
+            key: `solid:${sector.id}:${solid.id}:vertex:${index}`,
+            sectorId: sector.id,
+            solidId: solid.id,
+            pointKind: 'vertex',
+            index,
+            solid,
+          }, point.x, point.z);
+        });
+        if (solid.type !== 'prism') {
+          pushCandidate({
+            kind: 'solid',
+            key: `solid:${sector.id}:${solid.id}:apex:-1`,
+            sectorId: sector.id,
+            solidId: solid.id,
+            pointKind: 'apex',
+            index: -1,
+            solid,
+          }, solid.apex.x, solid.apex.z);
+        }
+      }
+    }
+    return candidates;
+  }
+
+  currentPointKey() {
+    if (this.selectedVertices.size === 1 && this.selectedSolidPoints.size === 0) {
+      const vertex = this.selectedVertices.values().next().value;
+      return `sector:${vertex.sectorId}:${vertex.vertexIndex}`;
+    }
+    if (this.selectedSolidPoints.size === 1 && this.selectedVertices.size === 0) {
+      return this.selectedSolidPoints.keys().next().value;
+    }
+    return null;
+  }
+
+  isPointCandidateSelected(candidate) {
+    return candidate.kind === 'sector'
+      ? this.isVertexSelected(candidate.sectorId, candidate.vertexIndex)
+      : this.selectedSolidPoints.has(candidate.key);
+  }
+
+  selectPointCandidate(candidate, additive = false) {
+    if (candidate.kind === 'sector') {
+      this.selectVertices([{ sectorId: candidate.sectorId, vertexIndex: candidate.vertexIndex }], additive);
+      // Keep the owning room as the object context, so the middle mouse
+      // button can move it as a whole after a point was clicked.
+      this.selectedSectors.add(candidate.sectorId);
+    } else {
+      this.selectSolidPoint({
+        sectorId: candidate.sectorId,
+        solidId: candidate.solidId,
+        kind: candidate.pointKind,
+        index: candidate.index,
+      }, additive);
+      this.selectedPolyhedra.add(this.polyhedronKey(candidate.sectorId, candidate.solidId));
+    }
+    this.syncSelectionSnapshot();
+    this.refreshInspector();
+  }
+
+  findPolyhedronAt(screenX, screenY) {
+    const world = this.screenToWorld(screenX, screenY);
+    let fallback = null;
+    const thresholdSq = 7 * 7;
+    for (const sector of this.level.sectors) {
+      for (const solid of sector.polyhedra || []) {
+        const selected = this.selectedPolyhedra.has(this.polyhedronKey(sector.id, solid.id));
+        let hit = pointInPolygon(world.x, world.z, solid.polygon);
+        if (!hit) {
+          for (let edgeIndex = 0; edgeIndex < solid.polygon.length; edgeIndex++) {
+            const a = solid.polygon[edgeIndex];
+            const b = solid.polygon[(edgeIndex + 1) % solid.polygon.length];
+            const pa = this.worldToScreen(a.x, a.z);
+            const pb = this.worldToScreen(b.x, b.z);
+            if (distanceToSegmentSquared(screenX, screenY, pa.x, pa.y, pb.x, pb.y) <= thresholdSq) {
+              hit = true;
+              break;
+            }
+          }
+        }
+        if (!hit) continue;
+        const result = { sectorId: sector.id, solid };
+        if (selected) return result;
+        if (!fallback) fallback = result;
+      }
+    }
+    return fallback;
+  }
+
+  findSolidEdgeAt(screenX, screenY, threshold = 8) {
+    let best = null;
+    const thresholdSq = threshold * threshold;
+    for (const sector of this.level.sectors) {
+      for (const solid of sector.polyhedra || []) {
+        for (let edgeIndex = 0; edgeIndex < solid.polygon.length; edgeIndex++) {
+          const a = solid.polygon[edgeIndex];
+          const b = solid.polygon[(edgeIndex + 1) % solid.polygon.length];
+          const pa = this.worldToScreen(a.x, a.z);
+          const pb = this.worldToScreen(b.x, b.z);
+          const distanceSq = distanceToSegmentSquared(screenX, screenY, pa.x, pa.y, pb.x, pb.y);
+          if (distanceSq > thresholdSq) continue;
+          if (!best || distanceSq < best.distanceSq) {
+            best = { sector, solid, edgeIndex, distanceSq };
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  remapSolidSelectionAfterInsert(sectorId, solidId, insertIndex) {
+    const next = new Map();
+    for (const [key, point] of this.selectedSolidPoints) {
+      let index = point.index;
+      if (point.sectorId === sectorId && point.solidId === solidId
+        && point.kind === 'vertex' && index >= insertIndex) {
+        index += 1;
+      }
+      const updated = { ...point, index };
+      next.set(this.solidPointKey(updated), updated);
+    }
+    this.selectedSolidPoints = next;
+    this.syncSelectionSnapshot();
+  }
+
   remapSelectionAfterInsert(sectorId, insertIndex) {
     const next = new Map();
     for (const entry of this.selectedVertices.values()) {
@@ -911,12 +1879,42 @@ export class LevelEditor {
       this.setStatus('ВСТАВКА ТОЧКИ ДОСТУПНА В РЕЖИМЕ ВЫБОРА');
       return;
     }
-    const edge = this.findEdgeAt(this.mouse.x, this.mouse.y);
-    if (!edge) {
+    const sectorEdge = this.findEdgeAt(this.mouse.x, this.mouse.y);
+    const solidEdge = this.findSolidEdgeAt(this.mouse.x, this.mouse.y);
+    if (!sectorEdge && !solidEdge) {
       this.setStatus('НАВЕДИТЕСЬ НА ЛИНИЮ, КУДА ВСТАВИТЬ ТОЧКУ');
       return;
     }
 
+    if (solidEdge && (!sectorEdge || solidEdge.distanceSq < sectorEdge.distanceSq)) {
+      const { solid, edgeIndex } = solidEdge;
+      const a = solid.polygon[edgeIndex];
+      const b = solid.polygon[(edgeIndex + 1) % solid.polygon.length];
+      const ex = b.x - a.x;
+      const ez = b.z - a.z;
+      const length = Math.hypot(ex, ez);
+      if (length < 1e-4) return;
+      const world = this.screenToWorld(this.mouse.x, this.mouse.y);
+      const projection = ((world.x - a.x) * ex + (world.z - a.z) * ez) / (length * length);
+      let distance = clamp(projection, 0, 1) * length;
+      distance = Math.round(distance / snapStep) * snapStep;
+      if (distance <= 0.2 || distance >= length - 0.2) {
+        this.setStatus('ТОЧКА СЛИШКОМ БЛИЗКО К КОНЦУ ЛИНИИ');
+        return;
+      }
+      const insertIndex = edgeIndex + 1;
+      solid.polygon.splice(insertIndex, 0, {
+        x: a.x + (ex / length) * distance,
+        z: a.z + (ez / length) * distance,
+      });
+      solid.wallMaterials.splice(insertIndex, 0, cloneMaterial(solid.wallMaterials[edgeIndex]));
+      this.remapSolidSelectionAfterInsert(solidEdge.sector.id, solid.id, insertIndex);
+      this.refreshInspector();
+      this.markModified('ТОЧКА ВСТАВЛЕНА В ТЕЛО');
+      return;
+    }
+
+    const edge = sectorEdge;
     const sector = this.level.sectors[edge.sectorIndex];
     const a = sector.polygon[edge.edgeIndex];
     const b = sector.polygon[(edge.edgeIndex + 1) % sector.polygon.length];
@@ -968,10 +1966,12 @@ export class LevelEditor {
   }
 
   findHover(screenX, screenY) {
-    const node = this.findNodeAt(screenX, screenY);
-    if (node) return { kind: 'node', ...node };
+    const candidates = this.findPointCandidates(screenX, screenY);
+    if (candidates.length > 0) return { kind: 'point', candidates };
     const edge = this.findEdgeAt(screenX, screenY);
     if (edge) return { kind: 'edge', ...edge };
+    const poly = this.findPolyhedronAt(screenX, screenY);
+    if (poly) return { kind: 'poly', ...poly };
     const world = this.screenToWorld(screenX, screenY);
     const sectorIndex = this.level.findSectorIndexAt(world.x, world.z);
     if (sectorIndex >= 0) return { kind: 'sector', sectorIndex };
@@ -1004,12 +2004,16 @@ export class LevelEditor {
       this.drawSectorWalls(ctx, sector, i, selectedIds);
     }
 
+    this.drawPolyhedra(ctx);
     this.drawNodes(ctx, selectedIds);
     this.drawSectorLabels(ctx);
     this.drawPlayerMarker(ctx);
 
     if (this.tool === 'polygon' && this.draftPolygon.length > 0) {
       this.drawDraftPolygon(ctx);
+    }
+    if (this.tool === 'solid' && this.draftSolid.length > 0) {
+      this.drawDraftSolid(ctx);
     }
 
     if (this.marquee?.activated) {
@@ -1145,6 +2149,73 @@ export class LevelEditor {
       ctx.fillStyle = 'rgba(45, 62, 47, 0.2)';
     }
     ctx.fill();
+  }
+
+  drawPolyhedra(ctx) {
+    for (const sector of this.level.sectors) {
+      for (const solid of sector.polyhedra || []) {
+        const selected = this.selectedPolyhedra.has(this.polyhedronKey(sector.id, solid.id));
+        const hovered = this.hover?.kind === 'poly' && this.hover.solid === solid;
+        this.polygonPath(ctx, solid.polygon);
+        ctx.fillStyle = selected
+          ? 'rgba(62, 128, 255, 0.2)'
+          : (hovered ? 'rgba(62, 128, 255, 0.13)' : 'rgba(40, 90, 190, 0.08)');
+        ctx.fill();
+        ctx.strokeStyle = selected ? '#8fc7ff' : '#3f7fdf';
+        ctx.lineWidth = selected ? 2.6 : 1.5;
+        ctx.setLineDash(selected ? [] : [7, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        solid.polygon.forEach((point, index) => {
+          const screen = this.worldToScreen(point.x, point.z);
+          const pointSelected = this.selectedSolidPoints.has(this.solidPointKey({
+            sectorId: sector.id,
+            solidId: solid.id,
+            kind: 'vertex',
+            index,
+          }));
+          const size = pointSelected ? 8 : 5;
+          ctx.fillStyle = pointSelected ? '#f2f8ff' : (selected ? '#b9ddff' : '#4f8cdf');
+          ctx.fillRect(screen.x - size / 2, screen.y - size / 2, size, size);
+          if (pointSelected) {
+            ctx.strokeStyle = '#3f7fdf';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(screen.x - size / 2, screen.y - size / 2, size, size);
+          }
+        });
+
+        if (solid.type !== 'prism') {
+          const apex = this.worldToScreen(solid.apex.x, solid.apex.z);
+          ctx.save();
+          ctx.strokeStyle = selected ? 'rgba(143, 199, 255, 0.7)' : 'rgba(63, 127, 223, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          for (const point of solid.polygon) {
+            const base = this.worldToScreen(point.x, point.z);
+            ctx.beginPath();
+            ctx.moveTo(apex.x, apex.y);
+            ctx.lineTo(base.x, base.y);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+          const apexSelected = this.selectedSolidPoints.has(this.solidPointKey({
+            sectorId: sector.id,
+            solidId: solid.id,
+            kind: 'apex',
+            index: -1,
+          }));
+          ctx.beginPath();
+          ctx.arc(apex.x, apex.y, apexSelected ? 7 : (selected ? 5 : 3.5), 0, Math.PI * 2);
+          ctx.fillStyle = apexSelected ? '#f2f8ff' : (selected ? '#cfe9ff' : '#5b9df0');
+          ctx.fill();
+          ctx.strokeStyle = '#0b1830';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
   }
 
   drawSectorWalls(ctx, sector, sectorIndex, selectedIds) {
@@ -1350,6 +2421,67 @@ export class LevelEditor {
     ctx.fillStyle = 'rgba(255, 210, 125, 0.92)';
     ctx.font = '10px "Cascadia Mono", Consolas, monospace';
     ctx.fillText(`ВЕРШИН: ${points.length} · ENTER — ЗАВЕРШИТЬ`, hintPosition.x + 14, hintPosition.y - 12);
+    ctx.restore();
+  }
+
+  drawDraftSolid(ctx) {
+    const points = this.draftSolid;
+    const mouseWorld = { x: this.mouse.worldX, z: this.mouse.worldZ };
+
+    ctx.save();
+    ctx.beginPath();
+    const first = this.worldToScreen(points[0].x, points[0].z);
+    ctx.moveTo(first.x, first.y);
+    for (let i = 1; i < points.length; i++) {
+      const point = this.worldToScreen(points[i].x, points[i].z);
+      ctx.lineTo(point.x, point.y);
+    }
+    if (points.length >= 3) {
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(62, 128, 255, 0.12)';
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#8fc7ff';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (points.length > 0) {
+      const last = this.worldToScreen(points[points.length - 1].x, points[points.length - 1].z);
+      const mouse = this.worldToScreen(mouseWorld.x, mouseWorld.z);
+      ctx.strokeStyle = 'rgba(143, 199, 255, 0.6)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(last.x, last.y);
+      ctx.lineTo(mouse.x, mouse.y);
+      if (points.length >= 2) {
+        const start = this.worldToScreen(points[0].x, points[0].z);
+        ctx.lineTo(start.x, start.y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    for (let i = 0; i < points.length; i++) {
+      const screen = this.worldToScreen(points[i].x, points[i].z);
+      const isFirst = i === 0;
+      const nearFirst = isFirst
+        && points.length >= 3
+        && Math.hypot(screen.x - this.mouse.x, screen.y - this.mouse.y) <= NODE_HIT_RADIUS + 2;
+      ctx.fillStyle = nearFirst ? '#8fc7ff' : isFirst ? '#e8f4ff' : '#0d1a2e';
+      ctx.strokeStyle = isFirst ? '#8fc7ff' : '#5b9df0';
+      ctx.lineWidth = isFirst ? 2 : 1.2;
+      const size = isFirst ? 7 : 5;
+      ctx.fillRect(screen.x - size / 2, screen.y - size / 2, size, size);
+      ctx.strokeRect(screen.x - size / 2, screen.y - size / 2, size, size);
+    }
+
+    const hintPosition = this.worldToScreen(mouseWorld.x, mouseWorld.z);
+    ctx.fillStyle = 'rgba(180, 220, 255, 0.95)';
+    ctx.font = '10px "Cascadia Mono", Consolas, monospace';
+    ctx.fillText(`ТОЧЕК ТЕЛА: ${points.length} · ENTER — ЗАВЕРШИТЬ`, hintPosition.x + 14, hintPosition.y - 12);
     ctx.restore();
   }
 }
