@@ -205,7 +205,9 @@ export class Renderer {
 
     this.sectorMeshes = [];
     this.portalMeshes = [];
-    this.portalQueryStates = [];
+    this.portalGroups = [];
+    this.portalGroupsBySpace = [];
+    this.portalQueryStates = new Map();
     this.lastQueryPose = null;
     this.refreshPortalQueries = true;
     this.conservativePortalDraw = false;
@@ -390,6 +392,9 @@ export class Renderer {
     );
     gl.uniform1f(this.panoramaUniforms.u_fog_density, level.fog.density);
 
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.frontFace(gl.CCW);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture);
     gl.bindVertexArray(mesh.panoramaVao);
@@ -440,12 +445,53 @@ export class Renderer {
       return { vao, buffer, count: quad.vertexCount, portalIndex: portal.index };
     });
 
-    this.portalQueryStates = level.portals.map(() => ({
-      query: gl.createQuery(),
-      pending: false,
-      visible: null,
-      queriedThisFrame: false,
-    }));
+    const groupsByPair = new Map();
+    for (const portal of level.portals) {
+      const key = portal.spaceA < portal.spaceB
+        ? `${portal.spaceA}:${portal.spaceB}`
+        : `${portal.spaceB}:${portal.spaceA}`;
+      let group = groupsByPair.get(key);
+      if (!group) {
+        group = {
+          key,
+          aSpace: portal.spaceA,
+          bSpace: portal.spaceB,
+          portals: [],
+          positions: [],
+        };
+        groupsByPair.set(key, group);
+      }
+      group.portals.push(portal);
+      const quad = buildPortalQuad(portal);
+      group.positions.push(...quad.positions);
+    }
+
+    this.portalGroups = [...groupsByPair.values()];
+    this.portalGroupsBySpace = level.spaces.map(() => []);
+    for (const group of this.portalGroups) {
+      const vao = gl.createVertexArray();
+      const buffer = gl.createBuffer();
+      gl.bindVertexArray(vao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(group.positions), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 3 * 4, 0);
+      gl.bindVertexArray(null);
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
+      group.vao = vao;
+      group.buffer = buffer;
+      group.count = group.positions.length / 3;
+      this.portalGroupsBySpace[group.aSpace]?.push({
+        group,
+        neighbor: group.bSpace,
+      });
+      this.portalGroupsBySpace[group.bSpace]?.push({
+        group,
+        neighbor: group.aSpace,
+      });
+    }
+
+    this.portalQueryStates = new Map();
     this.lastQueryPose = null;
     this.refreshPortalQueries = true;
   }
@@ -462,12 +508,18 @@ export class Renderer {
       gl.deleteVertexArray(mesh.vao);
       gl.deleteBuffer(mesh.buffer);
     }
-    for (const state of this.portalQueryStates) {
+    for (const group of this.portalGroups) {
+      if (group.vao) gl.deleteVertexArray(group.vao);
+      if (group.buffer) gl.deleteBuffer(group.buffer);
+    }
+    for (const state of this.portalQueryStates.values()) {
       if (state.query) gl.deleteQuery(state.query);
     }
     this.sectorMeshes = [];
     this.portalMeshes = [];
-    this.portalQueryStates = [];
+    this.portalGroups = [];
+    this.portalGroupsBySpace = [];
+    this.portalQueryStates = new Map();
   }
 
   resize(width, height, pixelRatio = 1) {
@@ -513,7 +565,7 @@ export class Renderer {
       };
     }
     this.dynamicOccludersDirty = false;
-    for (const state of this.portalQueryStates) state.queriedThisFrame = false;
+    for (const state of this.portalQueryStates.values()) state.queriedThisFrame = false;
 
     gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(level.fog.color[0], level.fog.color[1], level.fog.color[2], 1.0);
@@ -571,14 +623,15 @@ export class Renderer {
     // A portal quad becomes sub-pixel or entirely clipped by the near plane
     // exactly while the camera crosses its plane. In that situation stencil
     // rendering cannot cover the adjacent half-space and leaves a large black
-    // hole. Promote both rooms touching such a portal to root passes; depth
+    // hole. Promote both spaces touching such a portal to root passes; depth
     // testing then renders them correctly from either side of the plane.
-    const rootSectors = new Set([rootIndex]);
+    const rootSpace = level.spaceOfSector[rootIndex];
+    const rootSpaces = new Set([rootSpace]);
     let conservativeNearPortal = false;
     for (const portal of level.portals) {
       if (this.cameraNearPortal(portal, camera)) {
-        if (portal.aIndex >= 0) rootSectors.add(portal.aIndex);
-        if (portal.bIndex >= 0) rootSectors.add(portal.bIndex);
+        if (portal.spaceA >= 0) rootSpaces.add(portal.spaceA);
+        if (portal.spaceB >= 0) rootSpaces.add(portal.spaceB);
       }
       if (this.cameraNearPortal(portal, camera, PORTAL_CONSERVATIVE_DISTANCE)) {
         conservativeNearPortal = true;
@@ -586,37 +639,35 @@ export class Renderer {
     }
     // Near portals a newly exposed opening can be black for one frame because
     // the previous GPU result still says "hidden". On query-refresh frames
-    // draw unconfirmed portals of the current root room conservatively. While
+    // draw unconfirmed portals of the current root space conservatively. While
     // standing inside a portal opening, extend the same safety to nested
     // portals: both sides of the plane must stay visible.
     this.conservativePortalDraw = conservativeNearPortal && this.refreshPortalQueries;
-    this.stats.roots = rootSectors.size;
+    this.stats.roots = rootSpaces.size;
 
-    const roots = [...rootSectors];
+    const roots = [...rootSpaces];
 
-    // Draw every promoted root room first. Portal recursion from one root
-    // must not write depth/color over the other root before it is rendered:
-    // exactly on a portal plane that can hide one side of the opening.
-    for (const sectorIndex of roots) {
+    // Draw every promoted root space first. A room group is one space, so all
+    // its sectors are rendered together without internal stencil portals.
+    for (const spaceIndex of roots) {
       gl.disable(gl.STENCIL_TEST);
       gl.colorMask(true, true, true, true);
       gl.depthMask(true);
       gl.bindVertexArray(null);
-      this.drawSectorMesh(sectorIndex);
-      this.stats.sectors += 1;
+      this.drawSpaceNormal(spaceIndex, level);
     }
 
     // Panoramic materials are normal sector surfaces, but use a cubemap
     // shader. They are a separate pass so a wall/floor/ceiling can mix flat
     // textures and one sector panorama in the same room.
-    for (const sectorIndex of roots) {
+    for (const spaceIndex of roots) {
       gl.disable(gl.STENCIL_TEST);
       gl.colorMask(true, true, true, true);
       gl.depthMask(true);
-      this.drawPanoramaMesh(sectorIndex, camera, level);
+      this.drawSpacePanorama(spaceIndex, camera, level);
     }
 
-    for (const sectorIndex of roots) {
+    for (const spaceIndex of roots) {
       gl.clear(gl.STENCIL_BUFFER_BIT);
       gl.disable(gl.STENCIL_TEST);
       gl.colorMask(true, true, true, true);
@@ -624,11 +675,11 @@ export class Renderer {
       this.renderPortals(
         level,
         camera,
-        sectorIndex,
+        spaceIndex,
         0,
-        new Set([sectorIndex]),
+        new Set([spaceIndex]),
         camera.viewProjectionMatrix,
-        rootSectors,
+        rootSpaces,
       );
     }
 
@@ -707,7 +758,7 @@ export class Renderer {
 
   collectPortalQueries() {
     const gl = this.gl;
-    for (const state of this.portalQueryStates) {
+    for (const state of this.portalQueryStates.values()) {
       if (!state.pending) continue;
       if (!gl.getQueryParameter(state.query, gl.QUERY_RESULT_AVAILABLE)) continue;
       state.visible = Boolean(gl.getQueryParameter(state.query, gl.QUERY_RESULT));
@@ -715,20 +766,36 @@ export class Renderer {
     }
   }
 
-  issuePortalQuery(portal, viewProjection) {
-    const state = this.portalQueryStates[portal.index];
-    const mesh = this.portalMeshes[portal.index];
-    if (!state || !mesh || state.pending || state.queriedThisFrame) return;
+  getPortalGroupQueryState(key) {
+    let state = this.portalQueryStates.get(key);
+    if (!state) {
+      state = {
+        query: this.gl.createQuery(),
+        pending: false,
+        visible: null,
+        queriedThisFrame: false,
+      };
+      this.portalQueryStates.set(key, state);
+    }
+    return state;
+  }
+
+  issuePortalGroupQuery(group, viewProjection, queryKey) {
+    const state = this.getPortalGroupQueryState(queryKey);
+    if (state.pending || state.queriedThisFrame) return;
     const gl = this.gl;
 
+    // Portal quads are screenspace apertures and are intentionally visible
+    // from both sides; only room surfaces are back-face culled.
+    gl.disable(gl.CULL_FACE);
     gl.disable(gl.STENCIL_TEST);
     gl.colorMask(false, false, false, false);
     gl.depthMask(false);
     gl.useProgram(this.portalProgram);
     gl.uniformMatrix4fv(this.portalUniforms.u_view_proj, false, viewProjection);
-    gl.bindVertexArray(mesh.vao);
+    gl.bindVertexArray(group.vao);
     gl.beginQuery(gl.ANY_SAMPLES_PASSED, state.query);
-    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    gl.drawArrays(gl.TRIANGLES, 0, group.count);
     gl.endQuery(gl.ANY_SAMPLES_PASSED);
     state.pending = true;
     state.queriedThisFrame = true;
@@ -740,57 +807,58 @@ export class Renderer {
     gl.bindVertexArray(null);
   }
 
-  renderPortals(level, camera, sectorIndex, depth, path, viewProjection, rootSectors = null) {
+  renderPortals(level, camera, spaceIndex, depth, path, viewProjection, rootSpaces = null, pathKey = `root:${spaceIndex}`) {
     if (depth >= MAX_PORTAL_DEPTH) return;
-    const portals = level.portalsBySector[sectorIndex] || [];
-    if (portals.length === 0) return;
+    const groups = this.portalGroupsBySpace[spaceIndex] || [];
+    if (groups.length === 0) return;
 
     const gl = this.gl;
-    const sorted = portals
-      .map((portal) => {
-        const cx = (portal.x1 + portal.x2) * 0.5;
-        const cz = (portal.z1 + portal.z2) * 0.5;
-        return {
-          portal,
-          distance: Math.hypot(cx - camera.position[0], cz - camera.position[2]),
-        };
+    const sorted = groups
+      .map(({ group, neighbor }) => {
+        let distance = Infinity;
+        for (const portal of group.portals) {
+          const cx = (portal.x1 + portal.x2) * 0.5;
+          const cz = (portal.z1 + portal.z2) * 0.5;
+          distance = Math.min(distance, Math.hypot(cx - camera.position[0], cz - camera.position[2]));
+        }
+        return { group, neighbor, distance };
       })
       .sort((a, b) => a.distance - b.distance);
 
-    for (const { portal } of sorted) {
-      const neighbor = level.getOtherSide(portal, sectorIndex);
+    for (const { group, neighbor } of sorted) {
       if (neighbor < 0 || path.has(neighbor)) continue;
-      if (rootSectors?.has(neighbor)) continue;
-      if (!this.portalInFrustum(portal, viewProjection)) {
+      if (rootSpaces?.has(neighbor)) continue;
+      const visiblePortals = group.portals.filter((portal) => this.portalInFrustum(portal, viewProjection));
+      if (visiblePortals.length === 0) {
         this.stats.culledPortals += 1;
         continue;
       }
 
-      const portalMesh = this.portalMeshes[portal.index];
-      if (!portalMesh) continue;
-
-      const queryState = this.portalQueryStates[portal.index];
-      const previous = queryState?.visible ?? null;
+      const queryKey = `${pathKey}/${group.key}`;
+      const queryState = this.getPortalGroupQueryState(queryKey);
+      const previous = queryState.visible ?? null;
       // WebGL2 exposes occlusion results only on the next main-loop turn.
       // Use the previous GPU pixel result even while the camera moves: a
-      // newly exposed portal may be black for one frame, but no hidden room
+      // newly exposed group may be black for one frame, but no hidden room
       // is ever rendered just because its result is stale.
+      const nearCenter = visiblePortals.some((portal) => this.portalNearViewCenter(portal, viewProjection));
       const conservativePortal = previous === false && depth === 0 && (
         this.conservativePortalDraw
-        || (this.refreshPortalQueries && this.portalNearViewCenter(portal, viewProjection))
+        || (this.refreshPortalQueries && nearCenter)
       );
       const shouldDraw = previous !== false || conservativePortal;
       if (this.refreshPortalQueries || previous === null) {
-        this.issuePortalQuery(portal, viewProjection);
+        this.issuePortalGroupQuery(group, viewProjection, queryKey);
       }
       if (!shouldDraw) {
         this.stats.culledPortals += 1;
         continue;
       }
 
-      // Mark the portal opening with stencil value depth+1. The test requires
-      // the parent sector's stencil value, so nested portals are naturally
-      // clipped by every portal on the path from the camera.
+      // All portals between this pair of sectors are merged into one VAO and
+      // marked with one stencil draw. The neighbor is then rendered once for
+      // the union of their openings and recursed into once.
+      gl.disable(gl.CULL_FACE);
       gl.enable(gl.STENCIL_TEST);
       gl.stencilMask(0xff);
       gl.stencilFunc(gl.EQUAL, depth, 0xff);
@@ -800,8 +868,8 @@ export class Renderer {
       gl.uniformMatrix4fv(this.portalUniforms.u_view_proj, false, viewProjection);
       gl.colorMask(false, false, false, false);
       gl.depthMask(false);
-      gl.bindVertexArray(portalMesh.vao);
-      gl.drawArrays(gl.TRIANGLES, 0, portalMesh.count);
+      gl.bindVertexArray(group.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, group.count);
       this.stats.drawCalls += 1;
       this.stats.sceneDraws += 1;
 
@@ -814,22 +882,54 @@ export class Renderer {
       gl.uniformMatrix4fv(this.mainUniforms.u_view_proj, false, camera.viewProjectionMatrix);
       gl.bindVertexArray(null);
 
-      this.drawSectorMesh(neighbor);
-      this.drawPanoramaMesh(neighbor, camera, level);
-      this.stats.sectors += 1;
+      this.drawSpace(neighbor, camera, level);
       this.stats.portals += 1;
       this.stats.maxPortalDepth = Math.max(this.stats.maxPortalDepth, depth + 1);
 
       path.add(neighbor);
-      this.renderPortals(level, camera, neighbor, depth + 1, path, viewProjection, rootSectors);
+      this.renderPortals(
+        level,
+        camera,
+        neighbor,
+        depth + 1,
+        path,
+        viewProjection,
+        rootSpaces,
+        queryKey,
+      );
       path.delete(neighbor);
     }
+  }
+
+  drawSpaceNormal(spaceIndex, level) {
+    const space = level.spaces[spaceIndex];
+    if (!space) return;
+    for (const sectorIndex of space.sectors) {
+      this.drawSectorMesh(sectorIndex);
+      this.stats.sectors += 1;
+    }
+  }
+
+  drawSpacePanorama(spaceIndex, camera, level) {
+    const space = level.spaces[spaceIndex];
+    if (!space) return;
+    for (const sectorIndex of space.sectors) {
+      this.drawPanoramaMesh(sectorIndex, camera, level);
+    }
+  }
+
+  drawSpace(spaceIndex, camera, level) {
+    this.drawSpaceNormal(spaceIndex, level);
+    this.drawSpacePanorama(spaceIndex, camera, level);
   }
 
   drawSectorMesh(index) {
     const mesh = this.sectorMeshes[index];
     if (!mesh || mesh.count === 0) return;
     const gl = this.gl;
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    gl.frontFace(gl.CCW);
     gl.bindVertexArray(mesh.vao);
     gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
     this.stats.drawCalls += 1;

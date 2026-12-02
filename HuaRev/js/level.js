@@ -237,7 +237,12 @@ export class Level {
     this.portals = [];
     this.portalsBySector = [];
     this.portalBySectorEdge = [];
+    this.internalOpenings = [];
     this.sharedEdgeKeys = new Set();
+    this.spaces = [];
+    this.spacesById = new Map();
+    this.spaceOfSector = [];
+    this.portalsBySpace = [];
     this.rebuildTopology();
   }
 
@@ -301,6 +306,7 @@ export class Level {
       wallUpperMaterials,
       wallLowerMaterials,
       panorama: typeof raw.panorama === 'string' && raw.panorama ? raw.panorama : null,
+      group: typeof raw.group === 'string' && raw.group.trim() ? raw.group.trim() : null,
       polygon,
       polyhedra: [],
     };
@@ -333,6 +339,8 @@ export class Level {
     this.portals = [];
     this.portalsBySector = this.sectors.map(() => []);
     this.portalBySectorEdge = this.sectors.map((sector) => new Array(sector.polygon.length).fill(null));
+    this.internalOpenings = this.sectors.map((sector) => new Array(sector.polygon.length).fill(null));
+    this.internalBoundaries = this.sectors.map((sector) => new Array(sector.polygon.length).fill(false));
     this.sharedEdgeKeys = new Set();
 
     const edges = new Map();
@@ -365,6 +373,18 @@ export class Level {
           const sectorB = this.sectors[b.sectorIndex];
           const openingFloor = Math.max(sectorA.floorHeight, sectorB.floorHeight);
           const openingCeiling = Math.min(sectorA.ceilingHeight, sectorB.ceilingHeight);
+          const sameGroup = sectorA.group && sectorA.group === sectorB.group;
+          if (sameGroup) {
+            this.internalBoundaries[a.sectorIndex][a.edgeIndex] = true;
+            this.internalBoundaries[b.sectorIndex][b.edgeIndex] = true;
+            if (openingCeiling - openingFloor > 1e-4) {
+              const openingA = { floorHeight: openingFloor, ceilingHeight: openingCeiling, neighborIndex: b.sectorIndex };
+              const openingB = { floorHeight: openingFloor, ceilingHeight: openingCeiling, neighborIndex: a.sectorIndex };
+              this.internalOpenings[a.sectorIndex][a.edgeIndex] = openingA;
+              this.internalOpenings[b.sectorIndex][b.edgeIndex] = openingB;
+            }
+            continue;
+          }
           if (openingCeiling - openingFloor <= 1e-4) continue;
 
           const portal = {
@@ -388,6 +408,32 @@ export class Level {
           this.portalBySectorEdge[b.sectorIndex][b.edgeIndex] = portal;
         }
       }
+    }
+
+    this.spaces = [];
+    this.spacesById = new Map();
+    this.spaceOfSector = new Array(this.sectors.length).fill(-1);
+    this.sectors.forEach((sector, sectorIndex) => {
+      const key = sector.group ? `group:${sector.group}` : `sector:${sector.id}`;
+      let space = this.spacesById.get(key);
+      if (!space) {
+        space = {
+          id: key,
+          group: sector.group || null,
+          sectors: [],
+        };
+        this.spacesById.set(key, space);
+        this.spaces.push(space);
+      }
+      this.spaceOfSector[sectorIndex] = this.spaces.indexOf(space);
+      space.sectors.push(sectorIndex);
+    });
+    this.portalsBySpace = this.spaces.map(() => []);
+    for (const portal of this.portals) {
+      portal.spaceA = this.spaceOfSector[portal.aIndex];
+      portal.spaceB = this.spaceOfSector[portal.bIndex];
+      this.portalsBySpace[portal.spaceA]?.push(portal);
+      this.portalsBySpace[portal.spaceB]?.push(portal);
     }
   }
 
@@ -445,6 +491,19 @@ export class Level {
     return this.portalBySectorEdge[sectorIndex]?.[edgeIndex] || null;
   }
 
+  isInternalEdge(sectorIndex, edgeIndex) {
+    return Boolean(this.internalBoundaries[sectorIndex]?.[edgeIndex]);
+  }
+
+  getSpaceForSector(sectorIndex) {
+    const spaceIndex = this.spaceOfSector[sectorIndex];
+    return spaceIndex >= 0 ? this.spaces[spaceIndex] : null;
+  }
+
+  getSpaceIndexForSector(sectorIndex) {
+    return this.spaceOfSector[sectorIndex] ?? -1;
+  }
+
   getWallMaterial(sector, edgeIndex, part = 'main') {
     if (part === 'upper') {
       return sector.wallUpperMaterials?.[edgeIndex]
@@ -476,22 +535,38 @@ export class Level {
   getWallSections(sectorIndex, edgeIndex) {
     const sector = this.sectors[sectorIndex];
     if (!sector) return [];
-    const portal = this.getPortalForEdge(sectorIndex, edgeIndex);
-    if (!portal) {
+    const opening = this.getPortalForEdge(sectorIndex, edgeIndex)
+      || this.internalOpenings[sectorIndex]?.[edgeIndex];
+    if (!opening) {
       return [{ floor: sector.floorHeight, ceiling: sector.ceilingHeight, part: 'main' }];
     }
     const sections = [];
-    if (portal.floorHeight > sector.floorHeight + 1e-4) {
-      sections.push({ floor: sector.floorHeight, ceiling: portal.floorHeight, part: 'lower' });
+    if (opening.floorHeight > sector.floorHeight + 1e-4) {
+      sections.push({ floor: sector.floorHeight, ceiling: opening.floorHeight, part: 'lower' });
     }
-    if (sector.ceilingHeight > portal.ceilingHeight + 1e-4) {
-      sections.push({ floor: portal.ceilingHeight, ceiling: sector.ceilingHeight, part: 'upper' });
+    if (sector.ceilingHeight > opening.ceilingHeight + 1e-4) {
+      sections.push({ floor: opening.ceilingHeight, ceiling: sector.ceilingHeight, part: 'upper' });
     }
     return sections;
   }
 
   getOtherSide(portal, sectorIndex) {
     return portal.aIndex === sectorIndex ? portal.bIndex : portal.aIndex;
+  }
+
+  getOtherSpace(portal, spaceIndex) {
+    return portal.spaceA === spaceIndex ? portal.spaceB : portal.spaceA;
+  }
+
+  nextGroupId() {
+    const used = new Set(this.sectors.map((sector) => sector.group).filter(Boolean));
+    let index = 1;
+    let id = `group-${index}`;
+    while (used.has(id)) {
+      index += 1;
+      id = `group-${index}`;
+    }
+    return id;
   }
 
   getBounds() {
@@ -544,6 +619,7 @@ export class Level {
     ceilingTexture,
     wallTexture,
     panorama = null,
+    group = null,
     name,
   } = {}) {
     const points = cleanPolygon(polygon || []);
@@ -571,6 +647,7 @@ export class Level {
         wallLowerMaterials?.[index] || wallLowerMaterials?.[0] || wallMaterials?.[index] || fallbackWall
       )),
       panorama,
+      group,
       polygon: points,
     }, id);
     this.sectors.push(sector);
@@ -611,6 +688,28 @@ export class Level {
     if (!solid) throw new Error('Не удалось создать многогранник.');
     sector.polyhedra.push(solid);
     return solid;
+  }
+
+  movePolyhedronToSector(oldSectorId, polyhedronId, newSectorId) {
+    const source = this.getSectorById(oldSectorId);
+    const target = this.getSectorById(newSectorId);
+    if (!source || !target || source === target) return null;
+    const index = source.polyhedra.findIndex((solid) => solid.id === polyhedronId);
+    if (index < 0) return null;
+    const solid = source.polyhedra[index];
+    const previousId = solid.id;
+    const idTaken = target.polyhedra.some((item) => item.id === solid.id);
+    const nextId = idTaken ? this.nextPolyhedronId(target) : solid.id;
+    source.polyhedra.splice(index, 1);
+    solid.id = nextId;
+    target.polyhedra.push(solid);
+    return {
+      solid,
+      oldSectorId,
+      newSectorId,
+      oldId: previousId,
+      newId: nextId,
+    };
   }
 
   removePolyhedronById(sectorId, polyhedronId) {
@@ -836,6 +935,7 @@ export class Level {
         wallUpperMaterials: sector.wallUpperMaterials.map((material) => cloneMaterial(material)),
         wallLowerMaterials: sector.wallLowerMaterials.map((material) => cloneMaterial(material)),
         panorama: sector.panorama,
+        group: sector.group || null,
         polyhedra: (sector.polyhedra || []).map((solid) => ({
           id: solid.id,
           name: solid.name,

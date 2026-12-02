@@ -212,6 +212,7 @@
         }
       ],
       "panorama": "sea_sun",
+      "group": null,
       "polyhedra": [
         {
           "id": "solid-1",
@@ -728,6 +729,7 @@
         }
       ],
       "panorama": null,
+      "group": null,
       "polyhedra": [],
       "polygon": [
         [
@@ -1084,6 +1086,7 @@
         }
       ],
       "panorama": null,
+      "group": "group-1",
       "polyhedra": [
         {
           "id": "solid-1",
@@ -1729,6 +1732,7 @@
         }
       ],
       "panorama": "sea_sun",
+      "group": "group-1",
       "polyhedra": [],
       "polygon": [
         [
@@ -2121,6 +2125,7 @@
         }
       ],
       "panorama": null,
+      "group": "group-1",
       "polyhedra": [
         {
           "id": "solid-1",
@@ -2984,6 +2989,7 @@
         }
       ],
       "panorama": "sea_sun",
+      "group": null,
       "polyhedra": [
         {
           "id": "solid-1",
@@ -3403,6 +3409,7 @@
         }
       ],
       "panorama": "sea_sun",
+      "group": null,
       "polyhedra": [
         {
           "id": "solid-1",
@@ -3606,9 +3613,9 @@
   "player": {
     "sector": "sector-2",
     "position": [
-      4.6,
-      1.65,
-      5.2
+      4.599999904632568,
+      0,
+      5.199999809265137
     ],
     "yaw": 0.62,
     "pitch": -0.03

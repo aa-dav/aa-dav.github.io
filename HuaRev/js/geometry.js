@@ -145,13 +145,27 @@ function addWallSection(target, x1, z1, x2, z2, y0, y1, nx, nz, material, textur
   const uv11 = transformUv(baseU1, baseV1, material);
 
   // Two triangles, all vertices flat-shaded with the same inward normal.
-  pushVertex(target, x1, y0, z1, nx, 0, nz, uv00[0], uv00[1], layer, animated);
-  pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer, animated);
-  pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer, animated);
+  // Clockwise sector polygons produce the opposite winding from
+  // counter-clockwise ones, so choose the triangle order from the inward
+  // normal to keep the visible side front-facing for GL back-face culling.
+  const flipWinding = (-dz * nx + dx * nz) > 0;
+  if (flipWinding) {
+    pushVertex(target, x1, y0, z1, nx, 0, nz, uv00[0], uv00[1], layer, animated);
+    pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer, animated);
+    pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer, animated);
 
-  pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer, animated);
-  pushVertex(target, x2, y1, z2, nx, 0, nz, uv11[0], uv11[1], layer, animated);
-  pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer, animated);
+    pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer, animated);
+    pushVertex(target, x2, y1, z2, nx, 0, nz, uv11[0], uv11[1], layer, animated);
+    pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer, animated);
+  } else {
+    pushVertex(target, x1, y0, z1, nx, 0, nz, uv00[0], uv00[1], layer, animated);
+    pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer, animated);
+    pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer, animated);
+
+    pushVertex(target, x1, y1, z1, nx, 0, nz, uv01[0], uv01[1], layer, animated);
+    pushVertex(target, x2, y1, z2, nx, 0, nz, uv11[0], uv11[1], layer, animated);
+    pushVertex(target, x2, y0, z2, nx, 0, nz, uv10[0], uv10[1], layer, animated);
+  }
 }
 
 function faceNormal(points) {

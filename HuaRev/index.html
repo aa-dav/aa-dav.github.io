@@ -38,7 +38,7 @@
       <div id="bottom-hints" class="hud-panel">
         <div><b>W A S D</b> — движение &nbsp; <b>ПРОБЕЛ</b> — прыжок &nbsp; <b>SHIFT</b> — бег</div>
         <div><b>МЫШЬ</b> — обзор &nbsp; <b>ESC</b> — освободить мышь</div>
-        <div><span class="accent">F4</span> — 3D-редактор &nbsp; <span class="accent">NUM ENTER</span> — план &nbsp; <span class="accent">F</span> — полный экран</div>
+        <div><span class="accent">F4</span> — 3D-редактор &nbsp; <span class="accent">NUM ENTER</span> — план &nbsp; <span class="accent">F</span> — полный экран / кисть в 3D</div>
       </div>
 
       <div id="perf" class="hud-panel">
@@ -71,10 +71,13 @@
           <b>ЛКМ</b> — вершина / рамка выделения<br>
           <b>SHIFT + РАМКА</b> — объединить выделение<br>
           <b>INSERT</b> — вставить точку в линию / сторону тела<br>
+          <b>DEL</b> — выделенная точка, иначе комната/тело<br>
           <b>ENTER</b> — завершить · <b>BACKSPACE</b> — убрать<br>
           <b>MMB</b> — тащить выбранную комнату/тело · <b>ПКМ</b> — панорама<br>
           <b>КОЛЕСО</b> — масштаб · <b>ALT</b> — сетка /8<br>
           <b>СОЗДАТЬ ТЕЛО</b> — кнопка, затем клики контура<br>
+          <b>CTRL+C / CTRL+V</b> — копировать/вставить · <b>P</b> — игрок под курсор<br>
+          <b>G</b> — группа комнат · <b style="color:#e8c65a">жёлтые грани</b> — внутри группы<br>
           <b>NUM ENTER</b> — назад в 3D
         </div>
       </section>
@@ -146,6 +149,10 @@
           <div class="field full">
             <label for="sector-name-input">Название</label>
             <input id="sector-name-input" type="text" maxlength="64" spellcheck="false">
+          </div>
+          <div class="field full">
+            <label for="sector-group-input">Группа комнат</label>
+            <input id="sector-group-input" type="text" readonly placeholder="НЕТ">
           </div>
           <div class="field">
             <label for="floor-height-input">Пол, м</label>

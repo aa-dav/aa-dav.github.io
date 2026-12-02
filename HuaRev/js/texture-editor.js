@@ -114,11 +114,19 @@ export class TextureEditor {
 
   close({ requestLock = false } = {}) {
     if (!this.open) return;
+    const brush = this.hit?.material ? {
+      texture: this.hit.material.texture,
+      scale: this.hit.material.scale,
+      offsetU: this.hit.material.offsetU,
+      offsetV: this.hit.material.offsetV,
+      rotation: this.hit.material.rotation,
+      animated: Boolean(this.hit.material.animated),
+    } : null;
     this.open = false;
     this.hit = null;
     document.body.classList.remove('is-texture-editing');
     this.panel.setAttribute('aria-hidden', 'true');
-    this.onClose({ requestLock });
+    this.onClose({ requestLock, brush });
   }
 
   applyChanges() {

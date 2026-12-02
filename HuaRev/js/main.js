@@ -65,6 +65,15 @@ const state = {
   lastFrame: 0,
   time: 0,
   toastHandle: 0,
+  brushMaterial: null,
+  history: {
+    current: null,
+    undo: [],
+    redo: [],
+    lastGroup: null,
+    lastTime: 0,
+    restoring: false,
+  },
 };
 
 function setBootProgress(percent, text = null) {
@@ -147,6 +156,8 @@ async function boot() {
       onChanged: handleLevelChanged,
       onReset: resetLevel,
       onStatus: handleEditorStatus,
+      onBeforeExport: syncPlayerToLevel,
+      onMovePlayer: movePlayerToTopdown,
     });
     state.textureEditor = new TextureEditor({
       texturePack: state.texturePack,
@@ -162,6 +173,7 @@ async function boot() {
     resize();
     initializeMode();
     state.ready = true;
+    resetHistory();
     document.body.classList.add('is-ready');
     setBootProgress(100, 'ГОТОВО');
     dom.canvas.focus({ preventScroll: true });
@@ -205,6 +217,19 @@ function handleKeyDown(event) {
   }
   if (state.texturePicker?.isOpen()) return;
 
+  const modifier = event.ctrlKey || event.metaKey;
+  if (modifier && event.code === 'KeyZ') {
+    event.preventDefault();
+    if (event.shiftKey) redoHistory();
+    else undoHistory();
+    return;
+  }
+  if (modifier && event.code === 'KeyY') {
+    event.preventDefault();
+    redoHistory();
+    return;
+  }
+
   if (state.textureEditor?.isOpen()) {
     if (event.code === 'KeyT') {
       event.preventDefault();
@@ -238,13 +263,19 @@ function handleKeyDown(event) {
     return;
   }
 
-  if (event.code === 'KeyF' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  if (event.code === 'KeyF' && !event.ctrlKey && !event.metaKey && !event.altKey
+    && state.mode !== 'editor3d') {
     event.preventDefault();
     toggleFullscreen();
     return;
   }
 
   if (state.mode === 'editor3d') {
+    if (event.code === 'KeyF' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      applyBrush();
+      return;
+    }
     if (event.code === 'KeyT') {
       event.preventDefault();
       openTextureEditor();
@@ -375,6 +406,7 @@ function handleLevelChanged(payload) {
     state.renderer.buildLevel(state.level);
   }
   updateHud(true);
+  recordHistory(payload?.historyGroup || 'edit');
 }
 
 function handleEditorStatus(message, dirty) {
@@ -431,7 +463,11 @@ function handleTextureEditorOpen() {
   showToast('РЕЖИМ ТЕКСТУРЫ: T / ESC — ЗАКРЫТЬ');
 }
 
-function handleTextureEditorClose({ requestLock }) {
+function handleTextureEditorClose({ requestLock, brush }) {
+  if (brush) {
+    state.brushMaterial = brush;
+    showToast('КИСТЬ ЗАПОМНЕНА · F — ПРИМЕНИТЬ');
+  }
   if (requestLock && state.mode === 'editor3d') {
     state.input.setMode('editor3d');
     state.input.requestLock();
@@ -446,6 +482,31 @@ function handleTextureChanged() {
   if (!state.renderer) return;
   state.renderer.buildLevel(state.level);
   updateHud(true);
+  recordHistory('texture-live');
+}
+
+function applyBrush() {
+  if (!state.brushMaterial) {
+    showToast('КИСТЬ ПУСТА: НАСТРОЙТЕ ТЕКСТУРУ ЧЕРЕЗ T И ЗАКРОЙТЕ ОКНО');
+    return;
+  }
+  const hit = getTargetSurface();
+  if (!hit?.material) {
+    showToast('НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ');
+    return;
+  }
+  const material = hit.material;
+  material.texture = state.brushMaterial.texture;
+  material.scale = state.brushMaterial.scale;
+  material.offsetU = state.brushMaterial.offsetU;
+  material.offsetV = state.brushMaterial.offsetV;
+  material.rotation = state.brushMaterial.rotation;
+  material.animated = Boolean(state.brushMaterial.animated);
+  state.renderer.buildLevel(state.level);
+  updateHud(true);
+  updateTargetInfo(true);
+  recordHistory(`brush:${performance.now()}`);
+  showToast('КИСТЬ ПРИМЕНЕНА');
 }
 
 function openTextureEditor() {
@@ -464,6 +525,24 @@ function openTextureEditor() {
 function getTargetSurface() {
   const direction = state.camera.getForward(CAMERA_FORWARD);
   return raycastSurface(state.level, state.camera.position, direction, 160);
+}
+
+function movePlayerToTopdown(x, z) {
+  if (!state.level || !state.player) return false;
+  const sectorIndex = state.level.findSectorIndexAt(x, z);
+  const sector = state.level.sectors[sectorIndex];
+  if (!sector) {
+    showToast('ТОЧКА ВНЕ КОМНАТЫ');
+    return false;
+  }
+  state.player.teleportEye([x, sector.floorHeight + state.player.eyeHeight, z], state.player.yaw, state.player.pitch);
+  state.player.syncCamera();
+  syncPlayerToLevel();
+  updateHud(true);
+  updateTargetInfo(true);
+  recordHistory(`move-player:${performance.now()}`);
+  showToast(`ИГРОК ПЕРЕНЕСЁН · ${sector.name.toUpperCase()}`);
+  return true;
 }
 
 function adjustPolyhedronHeight(hit, delta, fine) {
@@ -516,6 +595,7 @@ function adjustPolyhedronHeight(hit, delta, fine) {
   state.editor?.refreshInspector();
   updateHud(true);
   updateTargetInfo(true);
+  recordHistory(`pg:${performance.now()}`);
   const result = state.level.getPolyhedronHeights(solid, sector);
   showToast(`ТЕЛО ${solid.name.toUpperCase()} · НИЗ ${result.bottom.toFixed(2)} / ВЕРХ ${result.top.toFixed(2)}`);
 }
@@ -550,6 +630,7 @@ function adjustTargetHeight(delta, fine = false) {
   state.renderer.buildLevel(state.level);
   updateHud(true);
   updateTargetInfo(true);
+  recordHistory(`pg:${performance.now()}`);
 }
 
 function updateTargetInfo(force = false) {
@@ -563,8 +644,8 @@ function updateTargetInfo(force = false) {
   dom.targetInfo.classList.toggle('is-empty', !hit);
   if (hit) {
     dom.targetInfo.innerHTML = hit.surface === 'polyhedron'
-      ? `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · PGUP/PGDN — ВЫСОТА/СДВИГ · ALT — ТОЧНО`
-      : `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · PGUP/PGDN — ВЫСОТА · ALT — ТОЧНО`;
+      ? `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · F — КИСТЬ · PGUP/PGDN — ВЫСОТА/СДВИГ · ALT — ТОЧНО`
+      : `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · F — КИСТЬ · PGUP/PGDN — ВЫСОТА · ALT — ТОЧНО`;
   } else {
     dom.targetInfo.textContent = 'ЦЕЛЬ: НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ';
   }
@@ -582,6 +663,93 @@ function showToast(message) {
   }, 1900);
 }
 
+function syncPlayerToLevel() {
+  if (!state.level || !state.player) return;
+  const { feet, yaw, pitch } = state.player;
+  const sectorIndex = state.level.findSectorIndexAt(feet[0], feet[2]);
+  state.level.player = {
+    sector: sectorIndex >= 0 ? state.level.sectors[sectorIndex].id : state.level.player.sector,
+    position: [feet[0], feet[1], feet[2]],
+    yaw,
+    pitch,
+  };
+}
+
+function captureHistorySnapshot() {
+  syncPlayerToLevel();
+  return JSON.stringify(state.level.toJSON());
+}
+
+function resetHistory() {
+  const history = state.history;
+  history.current = captureHistorySnapshot();
+  history.undo = [];
+  history.redo = [];
+  history.lastGroup = null;
+  history.lastTime = 0;
+  history.restoring = false;
+}
+
+function recordHistory(group = 'edit', coalesceMs = 600) {
+  const history = state.history;
+  if (!state.ready || history.restoring || !state.level) return;
+  const snapshot = captureHistorySnapshot();
+  if (history.current === null) {
+    history.current = snapshot;
+    return;
+  }
+  if (snapshot === history.current) return;
+  const now = performance.now();
+  const sameGroup = group && history.lastGroup === group
+    && now - history.lastTime <= coalesceMs;
+  if (!sameGroup) {
+    history.undo.push(history.current);
+    if (history.undo.length > 60) history.undo.shift();
+  }
+  history.current = snapshot;
+  history.redo = [];
+  history.lastGroup = group;
+  history.lastTime = now;
+}
+
+function restoreHistorySnapshot(snapshot, message) {
+  const history = state.history;
+  history.restoring = true;
+  try {
+    installLevelData(JSON.parse(snapshot));
+    history.current = captureHistorySnapshot();
+    history.lastGroup = null;
+    history.lastTime = 0;
+    showToast(message);
+  } finally {
+    history.restoring = false;
+  }
+}
+
+function undoHistory() {
+  const history = state.history;
+  if (history.restoring || history.undo.length === 0) {
+    showToast('НЕЧЕГО ОТМЕНЯТЬ');
+    return;
+  }
+  const snapshot = history.undo.pop();
+  history.redo.push(history.current);
+  if (history.redo.length > 60) history.redo.shift();
+  restoreHistorySnapshot(snapshot, 'ДЕЙСТВИЕ ОТМЕНЕНО');
+}
+
+function redoHistory() {
+  const history = state.history;
+  if (history.restoring || history.redo.length === 0) {
+    showToast('НЕЧЕГО ВОЗВРАЩАТЬ');
+    return;
+  }
+  const snapshot = history.redo.pop();
+  history.undo.push(history.current);
+  if (history.undo.length > 60) history.undo.shift();
+  restoreHistorySnapshot(snapshot, 'ДЕЙСТВИЕ ВОЗВРАЩЕНО');
+}
+
 function installLevelData(data) {
   if (state.textureEditor?.isOpen()) state.textureEditor.close({ requestLock: false });
   state.levelData = data;
@@ -591,7 +759,7 @@ function installLevelData(data) {
   state.player = new PlayerController(state.level, state.camera);
   state.renderer.buildLevel(state.level);
   state.activeSectorIndex = 0;
-  if (state.mode === 'game') state.player.syncCamera();
+  if (state.mode === 'game' || state.mode === 'topdown') state.player.syncCamera();
   updateHud(true);
   updateTargetInfo(true);
   return state.level;
@@ -601,6 +769,7 @@ async function resetLevel() {
   try {
     const data = await fetchLevelData();
     installLevelData(data);
+    resetHistory();
     state.editor.markSaved();
   } catch (error) {
     console.error(error);
@@ -741,7 +910,9 @@ window.__HUAREV__ = {
   get texturePicker() { return state.texturePicker; },
   get texturePack() { return state.texturePack; },
   get panoramaPack() { return state.panoramaPack; },
+  get brushMaterial() { return state.brushMaterial; },
   get mode() { return state.mode; },
+  get history() { return state.history; },
   get returnMode() { return state.returnMode; },
   get ready() { return state.ready; },
   get stats() { return state.renderer?.getStats() || null; },
@@ -754,6 +925,10 @@ window.__HUAREV__ = {
   adjustTargetHeight,
   resize,
   toggleFullscreen,
+  undo: undoHistory,
+  redo: redoHistory,
+  applyBrush,
+  movePlayerToTopdown,
 };
 
 boot();
