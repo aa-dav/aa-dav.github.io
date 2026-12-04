@@ -172,12 +172,20 @@ export function raycastSurface(level, origin, direction, maxDistance = 200) {
   for (let sectorIndex = 0; sectorIndex < level.sectors.length; sectorIndex++) {
     const sector = level.sectors[sectorIndex];
     for (const face of getPolyhedronFaces(level, sectorIndex)) {
-      const polygons = face.points.length > 4
-        ? triangulatePolygon(face.points.map((point) => ({ x: point[0], z: point[2] })))
-          .map((triangle) => triangle.map((index) => face.points[index]))
-        : face.points.length === 4
-          ? [[face.points[0], face.points[1], face.points[2]], [face.points[0], face.points[2], face.points[3]]]
-          : [face.points];
+      let polygons;
+      if (face.points.length > 4) {
+        const flat = face.points.map((point) => ({ x: point[0], z: point[2] }));
+        // Vertical caps of a profile project onto a line in plan; the section
+        // is convex, so fall back to a fan instead of ear clipping.
+        const triangles = Math.abs(polygonSignedArea(flat)) < 1e-9
+          ? Array.from({ length: face.points.length - 2 }, (_, index) => [0, index + 1, index + 2])
+          : triangulatePolygon(flat);
+        polygons = triangles.map((triangle) => triangle.map((index) => face.points[index]));
+      } else if (face.points.length === 4) {
+        polygons = [[face.points[0], face.points[1], face.points[2]], [face.points[0], face.points[2], face.points[3]]];
+      } else {
+        polygons = [face.points];
+      }
 
       for (const triangle of polygons) {
         const a = triangle[0];
@@ -210,7 +218,9 @@ export function raycastSurface(level, origin, direction, maxDistance = 200) {
           ? 'ВЕРХ'
           : face.faceType === 'bottom'
             ? 'НИЗ'
-            : `ГРАНЬ ${face.faceIndex + 1}`;
+            : face.faceType === 'end'
+              ? `ТОРЕЦ ${face.faceIndex === 0 ? 'A' : 'B'}`
+              : `ГРАНЬ ${face.faceIndex + 1}`;
         consider({
           sectorIndex,
           sectorId: sector.id,

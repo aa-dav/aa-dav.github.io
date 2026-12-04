@@ -10,6 +10,7 @@ import { loadPanoramaPack } from './panoramas.js';
 import { loadSoundPack } from './sounds.js';
 import { TexturePicker } from './texture-picker.js';
 import { TextureEditor } from './texture-editor.js';
+import { SectionEditor } from './section-editor.js';
 
 const LEVELS_PATH = 'data/levels/';
 const LEVEL_INDEX_URL = `${LEVELS_PATH}index.json`;
@@ -95,6 +96,7 @@ const state = {
   player: null,
   renderer: null,
   editor: null,
+  sectionEditor: null,
   textureEditor: null,
   texturePicker: null,
   input: null,
@@ -424,6 +426,11 @@ async function boot() {
       onOpen: handleTexturePickerOpen,
       onClose: handleTexturePickerClose,
     });
+    state.sectionEditor = new SectionEditor({
+      onChange: handleProfileSectionChanged,
+      onOpen: handleSectionEditorOpen,
+      onClose: handleSectionEditorClose,
+    });
     state.editor = new LevelEditor({
       canvas: dom.editorCanvas,
       level: state.level,
@@ -432,6 +439,7 @@ async function boot() {
       panoramaPack: state.panoramaPack,
       texturePicker: state.texturePicker,
       sounds: state.soundPack?.getSounds() || [],
+      sectionEditor: state.sectionEditor,
       onChanged: handleLevelChanged,
       onReset: resetLevel,
       onStatus: handleEditorStatus,
@@ -768,8 +776,26 @@ function handleTexturePickerClose() {
   }
 }
 
-function handleTextureEditorOpen() {
+function handleSectionEditorOpen() {
   state.input.setMode('ui');
+  state.input.exitLock();
+  showToast('РЕДАКТОР ТОРЦА: ТЯНИТЕ ТОЧКИ · ДВОЙНОЙ КЛИК ПО ГРАНИ — ВСТАВИТЬ · ESC — ЗАКРЫТЬ');
+}
+
+function handleSectionEditorClose() {
+  if (state.mode === 'topdown') state.input.setMode('topdown');
+  else if (state.mode === 'editor3d') state.input.setMode('editor3d');
+  else state.input.setMode('game');
+  updateHud(true);
+}
+
+function handleProfileSectionChanged() {
+  if (!state.editor) return;
+  state.editor.refreshSolidInspector();
+  state.editor.markModified('СЕЧЕНИЕ ПРОФИЛЯ ИЗМЕНЕНО', 'profile-section');
+}
+
+function handleTextureEditorOpen() {  state.input.setMode('ui');
   state.input.exitLock();
   showToast('РЕЖИМ ТЕКСТУРЫ: T / ESC — ЗАКРЫТЬ');
 }
@@ -874,6 +900,10 @@ function adjustPolyhedronHeight(hit, delta, fine) {
   const sector = state.level.sectors[hit.sectorIndex];
   const solid = hit.polyhedron;
   if (!sector || !solid) return;
+  if (solid.type === 'profile' && solid.endA && solid.endB) {
+    adjustProfileHeight(solid, sector, delta, fine);
+    return;
+  }
   if (solid.attachFloor && solid.attachCeiling) {
     showToast('ТЕЛО ПРИВЯЗАНО И К ПОЛУ, И К ПОТОЛКУ — ВЫСОТА ФИКСИРОВАНА');
     return;
@@ -923,6 +953,99 @@ function adjustPolyhedronHeight(hit, delta, fine) {
   recordHistory(`pg:${performance.now()}`);
   const result = state.level.getPolyhedronHeights(solid, sector);
   showToast(`ТЕЛО ${solid.name.toUpperCase()} · НИЗ ${result.bottom.toFixed(2)} / ВЕРХ ${result.top.toFixed(2)}`);
+}
+
+function adjustProfileHeight(solid, sector, delta, fine) {
+  const step = fine ? 0.5 / 8 : 0.5;
+  const direction = Math.sign(delta);
+  const floor = sector.floorHeight;
+  const ceiling = sector.ceilingHeight;
+  const clampValue = (value, min, max) => Math.max(min, Math.min(max, value));
+  const endA = solid.endA;
+  const endB = solid.endB;
+  const both = (end) => end.attachFloor && end.attachCeiling;
+  const none = (end) => !end.attachFloor && !end.attachCeiling;
+  const single = (end) => end.attachFloor !== end.attachCeiling;
+  const before = JSON.stringify([endA, endB]);
+
+  const shiftEnd = (end) => {
+    const height = end.topHeight - end.bottomHeight;
+    const bottom = clampValue(end.bottomHeight + direction * step, floor, Math.max(floor, ceiling - height));
+    end.bottomHeight = bottom;
+    end.topHeight = bottom + height;
+  };
+
+  const moveSingleEnd = (end) => {
+    if (end.attachFloor) {
+      end.bottomHeight = floor;
+      end.topHeight = clampValue(end.topHeight + direction * step, floor, ceiling);
+    } else {
+      end.topHeight = ceiling;
+      end.bottomHeight = clampValue(end.bottomHeight + direction * step, floor, ceiling);
+    }
+    if (end.topHeight < end.bottomHeight) end.topHeight = end.bottomHeight;
+  };
+
+  const applyHeight = (end, height) => {
+    if (end.attachFloor) {
+      end.bottomHeight = floor;
+      end.topHeight = clampValue(floor + height, floor, ceiling);
+    } else if (end.attachCeiling) {
+      end.topHeight = ceiling;
+      end.bottomHeight = clampValue(ceiling - height, floor, ceiling);
+    }
+  };
+
+  if (both(endA) || both(endB)) {
+    if (both(endA) && both(endB)) {
+      showToast('ОБА КОНЦА ПРОФИЛЯ ПРИВЯЗАНЫ К ПОЛУ И ПОТОЛКУ — ИЗМЕНЕНИЕ НЕВОЗМОЖНО');
+      return;
+    }
+    const other = both(endA) ? endB : endA;
+    if (none(other)) {
+      shiftEnd(other);
+    } else if (single(other)) {
+      moveSingleEnd(other);
+    } else {
+      showToast('К ТАКОЙ КОНФИГУРАЦИИ ПРОФИЛЯ ОПЕРАЦИЯ НЕПРИМЕНИМА');
+      return;
+    }
+  } else if (none(endA) && none(endB)) {
+    shiftEnd(endA);
+    shiftEnd(endB);
+  } else if (none(endA) && single(endB)) {
+    shiftEnd(endA);
+  } else if (single(endA) && none(endB)) {
+    shiftEnd(endB);
+  } else if (single(endA) && single(endB)) {
+    const ends = state.level.getProfileEnds(solid, sector);
+    const torHeight = ends.a.top - ends.a.bottom;
+    const nextHeight = clampValue(
+      torHeight + direction * step,
+      0.1,
+      Math.max(0.1, ceiling - floor),
+    );
+    applyHeight(endA, nextHeight);
+    applyHeight(endB, nextHeight);
+  } else {
+    showToast('К ТАКОЙ КОНФИГУРАЦИИ ПРОФИЛЯ ОПЕРАЦИЯ НЕПРИМЕНИМА');
+    return;
+  }
+
+  if (JSON.stringify([endA, endB]) === before) {
+    showToast('ПРОФИЛЬ УПИРАЕТСЯ В ГРАНИЦУ КОМНАТЫ');
+    return;
+  }
+  state.renderer.buildLevel(state.level);
+  state.editor?.refreshSolidInspector();
+  updateHud(true);
+  updateTargetInfo(true);
+  recordHistory(`pg:${performance.now()}`);
+  const ends = state.level.getProfileEnds(solid, sector);
+  showToast(
+    `ПРОФИЛЬ ${solid.name.toUpperCase()} · ТОРЕЦ ${ends.a.bottom.toFixed(2)}–${ends.a.top.toFixed(2)} · `
+    + `АНТИТОРЕЦ ${ends.b.bottom.toFixed(2)}–${ends.b.top.toFixed(2)}`,
+  );
 }
 
 function adjustTargetHeight(delta, fine = false) {
@@ -1272,6 +1395,7 @@ window.__HUAREV__ = {
   get renderer() { return state.renderer; },
   get editor() { return state.editor; },
   get textureEditor() { return state.textureEditor; },
+  get sectionEditor() { return state.sectionEditor; },
   get texturePicker() { return state.texturePicker; },
   get texturePack() { return state.texturePack; },
   get panoramaPack() { return state.panoramaPack; },

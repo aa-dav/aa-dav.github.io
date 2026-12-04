@@ -1,5 +1,5 @@
 import { clamp, distanceToSegmentSquared, pointInPolygon, polygonSignedArea } from './math.js';
-import { cloneMaterial, edgeKey, isConvexPolygon } from './level.js';
+import { cloneMaterial, defaultProfileSection, edgeKey, isConvexPolygon } from './level.js';
 
 const NODE_HIT_RADIUS = 10;
 const MIN_ZOOM = 4;
@@ -35,7 +35,7 @@ function isSimplePolygon(points) {
 
 export class LevelEditor {
   constructor({
-    canvas, level, camera, texturePack, panoramaPack, texturePicker, sounds,
+    canvas, level, camera, texturePack, panoramaPack, texturePicker, sounds, sectionEditor,
     onChanged, onReset, onStatus, onBeforeExport, onMovePlayer,
   }) {
     this.canvas = canvas;
@@ -46,6 +46,7 @@ export class LevelEditor {
     this.panoramaPack = panoramaPack;
     this.texturePicker = texturePicker;
     this.sounds = Array.isArray(sounds) ? sounds : [];
+    this.sectionEditor = sectionEditor || null;
     this.onChanged = onChanged || (() => {});
     this.onReset = onReset || (() => {});
     this.onStatus = onStatus || (() => {});
@@ -74,10 +75,12 @@ export class LevelEditor {
     this.marquee = null;
     this.draftPolygon = [];
     this.draftSolid = [];
+    this.draftProfile = [];
     this.clipboard = null;
     this.solidDrawType = null;
     this.solidOwnerSectorId = null;
     this.mouse = { x: 0, y: 0, worldX: 0, worldZ: 0 };
+    this.altHeld = false;
     this._dirty = false;
 
     this.dom = {
@@ -104,11 +107,24 @@ export class LevelEditor {
       solidAttachCeiling: document.getElementById('solid-attach-ceiling'),
       solidApexX: document.getElementById('solid-apex-x'),
       solidApexZ: document.getElementById('solid-apex-z'),
+      genericHeights: document.getElementById('solid-generic-heights'),
+      profileEnds: document.getElementById('profile-ends'),
+      profileABottom: document.getElementById('profile-a-bottom'),
+      profileATop: document.getElementById('profile-a-top'),
+      profileAHeight: document.getElementById('profile-a-height'),
+      profileAFloor: document.getElementById('profile-a-floor'),
+      profileACeiling: document.getElementById('profile-a-ceiling'),
+      profileBBottom: document.getElementById('profile-b-bottom'),
+      profileBTop: document.getElementById('profile-b-top'),
+      profileBHeight: document.getElementById('profile-b-height'),
+      profileBFloor: document.getElementById('profile-b-floor'),
+      profileBCeiling: document.getElementById('profile-b-ceiling'),
       solidTexture: document.getElementById('solid-texture-input'),
       solidDelete: document.getElementById('btn-delete-solid'),
       addPrism: document.getElementById('btn-add-prism'),
       addPyramidUp: document.getElementById('btn-add-pyramid-up'),
       addPyramidDown: document.getElementById('btn-add-pyramid-down'),
+      addProfile: document.getElementById('btn-add-profile'),
       emitterTool: document.getElementById('tool-emitter'),
       emitterInspector: document.getElementById('emitter-inspector'),
       emitterSummary: document.getElementById('emitter-summary'),
@@ -124,6 +140,9 @@ export class LevelEditor {
       status: document.getElementById('editor-status'),
       selectTool: document.getElementById('tool-select'),
       polygonTool: document.getElementById('tool-polygon'),
+      profileTool: document.getElementById('tool-profile'),
+      sectionEdit: document.getElementById('btn-edit-profile-section'),
+      sectionSummary: document.getElementById('profile-section-summary'),
       deleteButton: document.getElementById('btn-delete-sector'),
       fitButton: document.getElementById('btn-fit-view'),
       exportButton: document.getElementById('btn-export-level'),
@@ -499,6 +518,7 @@ export class LevelEditor {
   bindUi() {
     this.dom.selectTool.addEventListener('click', () => this.setTool('select'));
     this.dom.polygonTool.addEventListener('click', () => this.setTool('polygon'));
+    this.dom.profileTool?.addEventListener('click', () => this.setTool('profile'));
     this.dom.deleteButton.addEventListener('click', () => this.deleteSelected());
     this.dom.fitButton.addEventListener('click', () => {
       this.fitView();
@@ -598,6 +618,7 @@ export class LevelEditor {
     this.dom.addPrism?.addEventListener('click', () => this.beginSolidDraw('prism'));
     this.dom.addPyramidUp?.addEventListener('click', () => this.beginSolidDraw('pyramid_up'));
     this.dom.addPyramidDown?.addEventListener('click', () => this.beginSolidDraw('pyramid_down'));
+    this.dom.addProfile?.addEventListener('click', () => this.beginProfileDraw());
     for (const input of [
       this.dom.solidName,
       this.dom.solidType,
@@ -607,11 +628,26 @@ export class LevelEditor {
       this.dom.solidAttachCeiling,
       this.dom.solidApexX,
       this.dom.solidApexZ,
+      this.dom.profileABottom,
+      this.dom.profileATop,
+      this.dom.profileAFloor,
+      this.dom.profileACeiling,
+      this.dom.profileBBottom,
+      this.dom.profileBTop,
+      this.dom.profileBFloor,
+      this.dom.profileBCeiling,
     ]) {
       input?.addEventListener('change', () => this.applySolidFields());
     }
     this.dom.solidHeight?.addEventListener('change', () => this.applySolidFields('height'));
+    this.dom.profileAHeight?.addEventListener('change', () => this.applyProfileEndHeight('a'));
+    this.dom.profileBHeight?.addEventListener('change', () => this.applyProfileEndHeight('b'));
     this.dom.solidDelete?.addEventListener('click', () => this.deleteSelectedSolids());
+    this.dom.sectionEdit?.addEventListener('click', () => {
+      const entry = this.selectedSolids().find(({ solid }) => solid.type === 'profile');
+      if (!entry || !this.sectionEditor) return;
+      this.sectionEditor.openFor(entry.solid);
+    });
     this.dom.solidTexture?.addEventListener('click', () => {
       const solids = this.selectedSolids();
       if (solids.length === 0 || !this.texturePicker) return;
@@ -730,15 +766,30 @@ export class LevelEditor {
     this.solidOwnerSectorId = sector.id;
     this.draftSolid = [];
     this.draftPolygon = [];
+    this.draftProfile = [];
     this.marquee = null;
     this.drag = null;
     this.bodyDrag = null;
     this.dom.selectTool.classList.remove('is-active');
     this.dom.polygonTool.classList.remove('is-active');
+    this.dom.emitterTool?.classList.remove('is-active');
+    this.dom.addProfile?.classList.remove('is-active');
     this.dom.addPrism?.classList.toggle('is-active', type === 'prism');
     this.dom.addPyramidUp?.classList.toggle('is-active', type === 'pyramid_up');
     this.dom.addPyramidDown?.classList.toggle('is-active', type === 'pyramid_down');
     this.setStatus(`КОНТУР ${type.toUpperCase()} · ТОЧКИ ТОЛЬКО ВНУТРИ «${sector.name.toUpperCase()}»`);
+  }
+
+  beginProfileDraw() {
+    const sector = this.getSingleSector() || this.getAffectedSectors()[0];
+    if (!sector) {
+      this.setStatus('СНАЧАЛА ВЫБЕРИТЕ СЕКТОР');
+      return;
+    }
+    this.setTool('profile');
+    this.solidOwnerSectorId = sector.id;
+    this.dom.addProfile?.classList.add('is-active');
+    this.setStatus('ПРОФИЛЬ: ТОЧКА 1 → ТОЧКА 2 (ТОРЕЦ) → ТОЧКИ 3–4 (АНТИТОРЕЦ)');
   }
 
   solidOwnerSector() {
@@ -813,6 +864,80 @@ export class LevelEditor {
     this.solidDrawType = null;
     this.solidOwnerSectorId = null;
     this.setTool('select');
+  }
+
+  /** Profile footprint: three clicks define the parallelogram, the fourth derives. */
+  addProfilePoint(point) {
+    if (this.draftProfile.length === 0) {
+      const sector = this.getSingleSector() || this.getAffectedSectors()[0];
+      if (!sector) {
+        this.setStatus('СНАЧАЛА ВЫБЕРИТЕ СЕКТОР');
+        return;
+      }
+      this.solidOwnerSectorId = sector.id;
+    }
+    const owner = this.level.getSectorById(this.solidOwnerSectorId);
+    if (!owner || !this.isPointInsideSector(point, owner)) {
+      this.setStatus('ТОЧКА ПРОФИЛЯ ВНЕ ВЫДЕЛЕННОЙ КОМНАТЫ');
+      return;
+    }
+    const previous = this.draftProfile[this.draftProfile.length - 1];
+    if (previous && Math.hypot(previous.x - point.x, previous.z - point.z) < 1e-4) return;
+    this.draftProfile.push({ x: point.x, z: point.z });
+    if (this.draftProfile.length >= 4) {
+      this.finishProfile();
+      return;
+    }
+    const labels = [
+      'ТОЧКА 2 — ВТОРОЙ КРАЙ ТОРЦА',
+      'ТОЧКА 3 — АНТИТОРЕЦ СО СТОРОНЫ ТОЧКИ 2',
+      'ТОЧКА 4 — АНТИТОРЕЦ СО СТОРОНЫ ТОЧКИ 1',
+    ];
+    this.setStatus(labels[this.draftProfile.length - 1]);
+  }
+
+  /** Four clicks: the torец edge, then the two antitorец corners. */
+  finishProfile() {
+    const [p0, p1, p2, p3] = this.draftProfile;
+    if (!p0 || !p1 || !p2 || !p3) return;
+    const polygon = [p0, p1, p2, p3];
+    if (Math.abs(polygonSignedArea(polygon)) < 0.05) {
+      this.setStatus('ПРОФИЛЬ СЛИШКОМ МАЛ: НУЖНЫ ШИРИНА И ДЛИНА');
+      return;
+    }
+    if (!isConvexPolygon(polygon)) {
+      this.setStatus('ПРОФИЛЬ ДОЛЖЕН БЫТЬ ВЫПУКЛЫМ ЧЕТЫРЁХУГОЛЬНИКОМ');
+      return;
+    }
+    const owner = this.level.getSectorById(this.solidOwnerSectorId)
+      || this.getSingleSector();
+    if (!owner) {
+      this.setStatus('НЕ НАЙДЕН СЕКТОР ДЛЯ ПРОФИЛЯ');
+      return;
+    }
+    if (!this.isPolygonInsideSector(polygon, owner)) {
+      this.setStatus('ПРОФИЛЬ ВЫХОДИТ ЗА ВЫДЕЛЕННУЮ КОМНАТУ');
+      return;
+    }
+    const height = {
+      bottomHeight: owner.floorHeight,
+      topHeight: Math.min(owner.ceilingHeight, owner.floorHeight + 2.5),
+      attachFloor: true,
+      attachCeiling: false,
+    };
+    const solid = this.level.createPolyhedron(owner.id, 'profile', {
+      polygon,
+      section: defaultProfileSection(),
+      ...height,
+      endA: { ...height },
+      endB: { ...height },
+    });
+    this.draftProfile = [];
+    this.solidOwnerSectorId = null;
+    this.selectPolyhedron(owner.id, solid.id, false);
+    this.setTool('select');
+    this.markModified(`СОЗДАН ПРОФИЛЬ · ${solid.name}`);
+    this.setStatus(`ПРОФИЛЬ СОЗДАН · ${solid.name}`);
   }
 
   finishSolidPolygon() {
@@ -970,6 +1095,7 @@ export class LevelEditor {
       const heightInput = Number(this.dom.solidHeight.value);
       if (!Number.isFinite(heightInput)) return;
       for (const { sector, solid } of solids) {
+        if (solid.type === 'profile') continue;
         if (solid.attachFloor && solid.attachCeiling) continue;
         const current = this.level.getPolyhedronHeights(solid, sector);
         const maxHeight = Math.max(0, sector.ceilingHeight - sector.floorHeight);
@@ -1000,8 +1126,14 @@ export class LevelEditor {
     const attachCeiling = this.dom.solidAttachCeiling.checked;
 
     for (const { sector, solid } of solids) {
-      solid.type = ['prism', 'pyramid_up', 'pyramid_down'].includes(type) ? type : solid.type;
+      if (['prism', 'pyramid_up', 'pyramid_down', 'profile'].includes(type)) {
+        this.switchSolidType(solid, type);
+      }
       if (name) solid.name = name.slice(0, 64);
+      if (solid.type === 'profile' && solid.endA && solid.endB) {
+        this.applyProfileEndFields(solid, sector);
+        continue;
+      }
       const current = this.level.getPolyhedronHeights(solid, sector);
       if (Number.isFinite(bottomValue)) solid.bottomHeight = clamp(bottomValue, sector.floorHeight, sector.ceilingHeight);
       else solid.bottomHeight = current.bottom;
@@ -1045,17 +1177,149 @@ export class LevelEditor {
     this.dom.solidHeight.disabled = allBottom && allCeiling;
     this.dom.solidApexX.value = String(Number(first.solid.apex.x.toFixed(3)));
     this.dom.solidApexZ.value = String(Number(first.solid.apex.z.toFixed(3)));
-    const apexDisabled = solids.every(({ solid }) => solid.type === 'prism');
+    const apexDisabled = solids.every(({ solid }) => (
+      solid.type !== 'pyramid_up' && solid.type !== 'pyramid_down'
+    ));
     this.dom.solidApexX.disabled = apexDisabled;
     this.dom.solidApexZ.disabled = apexDisabled;
+    const profile = solids.length === 1 && first.solid.type === 'profile' ? first.solid : null;
+    if (this.dom.sectionEdit) {
+      this.dom.sectionEdit.style.display = profile ? '' : 'none';
+      this.dom.sectionEdit.disabled = !profile;
+    }
+    if (this.dom.sectionSummary) {
+      this.dom.sectionSummary.textContent = profile
+        ? `СЕЧЕНИЕ: ${profile.section.length} ВЕРШИН`
+        : '';
+    }
+    if (this.dom.genericHeights) {
+      this.dom.genericHeights.style.display = profile ? 'none' : 'contents';
+    }
+    if (this.dom.profileEnds) {
+      this.dom.profileEnds.style.display = profile ? 'flex' : 'none';
+    }
+    if (profile) this.refreshProfileEndInputs(profile, first.sector);
     const labels = solids.flatMap(({ solid }) => [
       ...solid.wallMaterials.map((material) => this.textureLabel(material.texture)),
+      ...(Array.isArray(solid.endMaterials)
+        ? solid.endMaterials.map((material) => this.textureLabel(material.texture))
+        : []),
       this.textureLabel(solid.topMaterial.texture),
       this.textureLabel(solid.bottomMaterial.texture),
     ]);
     const common = labels.length > 0 && labels.every((label) => label === labels[0]) ? labels[0] : '—';
     this.dom.solidTexture.textContent = common;
     this.dom.solidTexture.title = common;
+  }
+
+  /** Fills the torец/antitorец height fields from the resolved profile ends. */
+  refreshProfileEndInputs(solid, sector) {
+    if (!solid?.endA || !solid?.endB) return;
+    const ends = this.level.getProfileEnds(solid, sector);
+    const rows = [
+      [solid.endA, ends.a, this.dom.profileABottom, this.dom.profileATop, this.dom.profileAHeight, this.dom.profileAFloor, this.dom.profileACeiling],
+      [solid.endB, ends.b, this.dom.profileBBottom, this.dom.profileBTop, this.dom.profileBHeight, this.dom.profileBFloor, this.dom.profileBCeiling],
+    ];
+    for (const [end, resolved, bottomInput, topInput, heightInput, floorInput, ceilingInput] of rows) {
+      if (!bottomInput || !topInput) continue;
+      floorInput.checked = end.attachFloor;
+      ceilingInput.checked = end.attachCeiling;
+      bottomInput.value = String(Number(resolved.bottom.toFixed(3)));
+      topInput.value = String(Number(resolved.top.toFixed(3)));
+      bottomInput.disabled = end.attachFloor;
+      topInput.disabled = end.attachCeiling;
+      if (heightInput) {
+        heightInput.value = String(Number(Math.max(0, resolved.top - resolved.bottom).toFixed(3)));
+        heightInput.disabled = end.attachFloor && end.attachCeiling;
+      }
+    }
+  }
+
+  /** Changes only one end's thickness, keeping its attachment fixed. */
+  applyProfileEndHeight(which) {
+    const solids = this.selectedSolids();
+    if (solids.length !== 1) return;
+    const { sector, solid } = solids[0];
+    if (solid.type !== 'profile' || !solid.endA || !solid.endB) return;
+    const input = which === 'a' ? this.dom.profileAHeight : this.dom.profileBHeight;
+    const end = which === 'a' ? solid.endA : solid.endB;
+    if (!input || (end.attachFloor && end.attachCeiling)) return;
+    const requested = Number(input.value);
+    if (!Number.isFinite(requested)) return;
+    const floor = sector.floorHeight;
+    const ceiling = sector.ceilingHeight;
+    const room = Math.max(0, ceiling - floor);
+    const height = clamp(requested, 0, room);
+    if (end.attachFloor) {
+      end.bottomHeight = floor;
+      end.topHeight = clamp(floor + height, floor, ceiling);
+    } else if (end.attachCeiling) {
+      end.topHeight = ceiling;
+      end.bottomHeight = clamp(ceiling - height, floor, ceiling);
+    } else {
+      end.bottomHeight = clamp(Math.min(end.bottomHeight, ceiling - height), floor, ceiling);
+      end.topHeight = end.bottomHeight + height;
+    }
+    this.refreshSolidInspector();
+    this.markModified('ВЫСОТА КОНЦА ПРОФИЛЯ ИЗМЕНЕНА', 'profile-height');
+  }
+
+  applyProfileEndFields(solid, sector) {
+    const floor = sector.floorHeight;
+    const ceiling = sector.ceilingHeight;
+    const rows = [
+      [solid.endA, this.dom.profileABottom, this.dom.profileATop, this.dom.profileAFloor, this.dom.profileACeiling],
+      [solid.endB, this.dom.profileBBottom, this.dom.profileBTop, this.dom.profileBFloor, this.dom.profileBCeiling],
+    ];
+    for (const [end, bottomInput, topInput, floorInput, ceilingInput] of rows) {
+      if (!bottomInput || !topInput) continue;
+      end.attachFloor = floorInput.checked;
+      end.attachCeiling = ceilingInput.checked;
+      const bottom = Number(bottomInput.value);
+      const top = Number(topInput.value);
+      if (Number.isFinite(bottom)) end.bottomHeight = clamp(bottom, floor, ceiling);
+      if (Number.isFinite(top)) end.topHeight = clamp(top, floor, ceiling);
+      if (end.topHeight < end.bottomHeight) end.topHeight = end.bottomHeight;
+    }
+  }
+
+  /** Converts a solid to/from the profile type without losing its materials. */
+  switchSolidType(solid, type) {
+    if (solid.type === type) return;
+    if (type === 'profile') {
+      const raw = solid.polygon.map((point) => ({ x: point.x, z: point.z }));
+      let quad = raw;
+      if (raw.length !== 4) {
+        const [a, b, c] = raw;
+        if (!a || !b || !c) return;
+        quad = [a, b, c, { x: a.x + c.x - b.x, z: a.z + c.z - b.z }];
+      }
+      solid.polygon = quad;
+      solid.type = 'profile';
+      solid.section = Array.isArray(solid.section) && solid.section.length >= 3
+        ? solid.section
+        : defaultProfileSection();
+      solid.endMaterials = Array.isArray(solid.endMaterials) && solid.endMaterials.length === 2
+        ? solid.endMaterials
+        : [cloneMaterial(solid.topMaterial), cloneMaterial(solid.bottomMaterial)];
+      const base = {
+        bottomHeight: solid.bottomHeight,
+        topHeight: solid.topHeight,
+        attachFloor: solid.attachFloor,
+        attachCeiling: solid.attachCeiling,
+      };
+      solid.endA = solid.endA || { ...base };
+      solid.endB = solid.endB || { ...base };
+      solid.wallMaterials = solid.section.map((_, index) => (
+        cloneMaterial(solid.wallMaterials[index] || solid.wallMaterials[0] || this.level.defaults.wallMaterial)
+      ));
+      return;
+    }
+    solid.type = type;
+    while (solid.wallMaterials.length < solid.polygon.length) {
+      solid.wallMaterials.push(cloneMaterial(solid.wallMaterials[0] || this.level.defaults.wallMaterial));
+    }
+    solid.wallMaterials.length = solid.polygon.length;
   }
 
   applySolidTexture(textureId) {
@@ -1071,6 +1335,12 @@ export class LevelEditor {
       solid.topMaterial.animated = animated;
       solid.bottomMaterial.texture = textureId;
       solid.bottomMaterial.animated = animated;
+      if (Array.isArray(solid.endMaterials)) {
+        for (const material of solid.endMaterials) {
+          material.texture = textureId;
+          material.animated = animated;
+        }
+      }
     }
     this.markModified('ТЕКСТУРА ТЕЛА ИЗМЕНЕНА');
     this.refreshSolidInspector();
@@ -1123,6 +1393,10 @@ export class LevelEditor {
       wallMaterials: raw.wallMaterials,
       topMaterial: raw.topMaterial,
       bottomMaterial: raw.bottomMaterial,
+      section: raw.section,
+      endMaterials: raw.endMaterials,
+      endA: raw.endA,
+      endB: raw.endB,
     });
   }
 
@@ -1152,6 +1426,10 @@ export class LevelEditor {
           wallMaterials: solid.wallMaterials,
           topMaterial: solid.topMaterial,
           bottomMaterial: solid.bottomMaterial,
+          section: solid.section,
+          endMaterials: solid.endMaterials,
+          endA: solid.endA,
+          endB: solid.endB,
         }),
       }));
       if (items.length > 0) {
@@ -1234,7 +1512,7 @@ export class LevelEditor {
     canvas.addEventListener('pointerdown', (event) => {
       if (!this.active) return;
       const point = this.eventPoint(event);
-      this.updateMouse(point.x, point.y);
+      this.updateMouse(point.x, point.y, event.altKey);
 
       if (event.button === 1) {
         if (this.selectedSectors.size > 0 || this.selectedPolyhedra.size > 0) {
@@ -1261,6 +1539,13 @@ export class LevelEditor {
       }
 
       if (event.button !== 0) return;
+
+      if (this.tool === 'profile') {
+        const world = this.screenToWorld(point.x, point.y);
+        const step = event.altKey ? SNAP_STEP / 8 : SNAP_STEP;
+        this.addProfilePoint({ x: snap(world.x, step), z: snap(world.z, step) });
+        return;
+      }
 
       if (this.tool === 'emitter') {
         const world = this.screenToWorld(point.x, point.y);
@@ -1387,7 +1672,7 @@ export class LevelEditor {
     canvas.addEventListener('pointermove', (event) => {
       if (!this.active) return;
       const point = this.eventPoint(event);
-      this.updateMouse(point.x, point.y);
+      this.updateMouse(point.x, point.y, event.altKey);
 
       if (this.panDrag) {
         this.pan.x = this.panDrag.panX - (point.x - this.panDrag.x) / this.zoom;
@@ -1600,9 +1885,10 @@ export class LevelEditor {
     };
   }
 
-  updateMouse(x, y) {
+  updateMouse(x, y, altKey = false) {
     this.mouse.x = x;
     this.mouse.y = y;
+    this.altHeld = Boolean(altKey);
     const world = this.screenToWorld(x, y);
     this.mouse.worldX = world.x;
     this.mouse.worldZ = world.z;
@@ -1748,7 +2034,7 @@ export class LevelEditor {
             });
           }
         });
-        if (solid.type !== 'prism') {
+        if (solid.type === 'pyramid_up' || solid.type === 'pyramid_down') {
           const screen = this.worldToScreen(solid.apex.x, solid.apex.z);
           if (screen.x >= minX && screen.x <= maxX && screen.y >= minY && screen.y <= maxY) {
             solidEntries.push({ sectorId: sector.id, solidId: solid.id, kind: 'apex', index: -1 });
@@ -1861,12 +2147,15 @@ export class LevelEditor {
     this.tool = tool;
     this.dom.selectTool.classList.toggle('is-active', tool === 'select');
     this.dom.polygonTool.classList.toggle('is-active', tool === 'polygon');
+    this.dom.profileTool?.classList.toggle('is-active', tool === 'profile');
+    this.dom.addProfile?.classList.toggle('is-active', tool === 'profile');
     this.dom.emitterTool?.classList.toggle('is-active', tool === 'emitter');
     this.dom.addPrism?.classList.remove('is-active');
     this.dom.addPyramidUp?.classList.remove('is-active');
     this.dom.addPyramidDown?.classList.remove('is-active');
     this.draftPolygon = [];
     this.draftSolid = [];
+    this.draftProfile = [];
     this.solidDrawType = null;
     this.solidOwnerSectorId = null;
     this.marquee = null;
@@ -1874,9 +2163,11 @@ export class LevelEditor {
     this.emitterDrag = null;
     this.setStatus(tool === 'polygon'
       ? 'КЛИКАМИ ЗАДАЙТЕ ВЕРШИНЫ · ENTER — ЗАВЕРШИТЬ'
-      : tool === 'emitter'
-        ? 'КЛИКНИТЕ В КОМНАТЕ, ЧТОБЫ ПОСТАВИТЬ ИЗЛУЧАТЕЛЬ ЗВУКА'
-        : 'ВЫБОР И ПЕРЕТАСКИВАНИЕ УЗЛОВ');
+      : tool === 'profile'
+        ? 'ПРОФИЛЬ: ТОРЕЦ ×2, ЗАТЕМ АНТИТОРЕЦ ×2'
+        : tool === 'emitter'
+          ? 'КЛИКНИТЕ В КОМНАТЕ, ЧТОБЫ ПОСТАВИТЬ ИЗЛУЧАТЕЛЬ ЗВУКА'
+          : 'ВЫБОР И ПЕРЕТАСКИВАНИЕ УЗЛОВ');
   }
 
   handleKeyDown(event) {
@@ -1907,6 +2198,9 @@ export class LevelEditor {
     } else if (event.code === 'KeyL') {
       this.setTool('emitter');
       event.preventDefault();
+    } else if (event.code === 'KeyO') {
+      this.setTool('profile');
+      event.preventDefault();
     } else if (event.code === 'Insert') {
       this.insertPointAtMouse(event.altKey ? SNAP_STEP / 8 : SNAP_STEP);
       event.preventDefault();
@@ -1935,6 +2229,11 @@ export class LevelEditor {
         this.cancelSolidDraw();
       } else if (this.tool === 'polygon' && this.draftPolygon.length > 0) {
         this.cancelPolygon();
+      } else if (this.tool === 'profile') {
+        this.draftProfile = [];
+        this.solidOwnerSectorId = null;
+        this.setTool('select');
+        this.setStatus('ПРОФИЛЬ ОТМЕНЁН');
       } else {
         this.clearSelection();
         this.drag = null;
@@ -1997,6 +2296,10 @@ export class LevelEditor {
       for (const [solidId, target] of bySolid) {
         const solid = sector.polyhedra?.find((item) => item.id === solidId);
         if (!solid) continue;
+        if (solid.type === 'profile') {
+          rejected.push('У ПРОФИЛЯ НЕЛЬЗЯ УДАЛИТЬ УГОЛ — УДАЛИТЕ ПРОФИЛЬ ЦЕЛИКОМ');
+          continue;
+        }
         if (target.apex) {
           rejected.push('ВЕРШИНУ ПИРАМИДЫ (APEX) УДАЛИТЬ НЕЛЬЗЯ');
           continue;
@@ -2344,7 +2647,7 @@ export class LevelEditor {
             solid,
           }, point.x, point.z);
         });
-        if (solid.type !== 'prism') {
+        if (solid.type === 'pyramid_up' || solid.type === 'pyramid_down') {
           pushCandidate({
             kind: 'solid',
             key: `solid:${sector.id}:${solid.id}:apex:-1`,
@@ -2356,6 +2659,23 @@ export class LevelEditor {
           }, solid.apex.x, solid.apex.z);
         }
       }
+    }
+    // Capture priority: points of the currently selected polyhedron win over
+    // points of any other solid or of the room. Without a selected solid, the
+    // selected room's own vertices win over points of unselected solids.
+    const hasSelectedSolids = this.selectedPolyhedra.size > 0;
+    const hasSelectedSectors = !hasSelectedSolids && this.selectedSectors.size > 0;
+    if (hasSelectedSolids || hasSelectedSectors) {
+      const priority = (candidate) => {
+        if (hasSelectedSolids) {
+          return candidate.kind === 'solid'
+            && this.selectedPolyhedra.has(this.polyhedronKey(candidate.sectorId, candidate.solidId))
+            ? 0
+            : 1;
+        }
+        return candidate.kind === 'sector' && this.selectedSectors.has(candidate.sectorId) ? 0 : 1;
+      };
+      candidates.sort((a, b) => priority(a) - priority(b));
     }
     return candidates;
   }
@@ -2540,6 +2860,10 @@ export class LevelEditor {
 
     if (solidEdge && (!sectorEdge || solidEdge.distanceSq < sectorEdge.distanceSq)) {
       const { solid, edgeIndex } = solidEdge;
+      if (solid.type === 'profile') {
+        this.setStatus('У ПРОФИЛЯ НЕЛЬЗЯ ВСТАВИТЬ ТОЧКУ — ПРАВЬТЕ УГЛЫ ИЛИ ТОРЕЦ');
+        return;
+      }
       const a = solid.polygon[edgeIndex];
       const b = solid.polygon[(edgeIndex + 1) % solid.polygon.length];
       const ex = b.x - a.x;
@@ -2667,6 +2991,9 @@ export class LevelEditor {
     }
     if (this.tool === 'solid' && this.draftSolid.length > 0) {
       this.drawDraftSolid(ctx);
+    }
+    if (this.tool === 'profile' && this.draftProfile.length > 0) {
+      this.drawDraftProfile(ctx);
     }
 
     if (this.marquee?.activated) {
@@ -2809,16 +3136,50 @@ export class LevelEditor {
       for (const solid of sector.polyhedra || []) {
         const selected = this.selectedPolyhedra.has(this.polyhedronKey(sector.id, solid.id));
         const hovered = this.hover?.kind === 'poly' && this.hover.solid === solid;
+        const isProfile = solid.type === 'profile';
         this.polygonPath(ctx, solid.polygon);
         ctx.fillStyle = selected
-          ? 'rgba(62, 128, 255, 0.2)'
-          : (hovered ? 'rgba(62, 128, 255, 0.13)' : 'rgba(40, 90, 190, 0.08)');
+          ? (isProfile ? 'rgba(70, 210, 175, 0.22)' : 'rgba(62, 128, 255, 0.2)')
+          : (hovered
+            ? (isProfile ? 'rgba(70, 210, 175, 0.14)' : 'rgba(62, 128, 255, 0.13)')
+            : (isProfile ? 'rgba(40, 180, 150, 0.09)' : 'rgba(40, 90, 190, 0.08)'));
         ctx.fill();
-        ctx.strokeStyle = selected ? '#8fc7ff' : '#3f7fdf';
+        ctx.strokeStyle = selected
+          ? (isProfile ? '#8ef0d5' : '#8fc7ff')
+          : (isProfile ? '#3fbf9e' : '#3f7fdf');
         ctx.lineWidth = selected ? 2.6 : 1.5;
         ctx.setLineDash(selected ? [] : [7, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        if (isProfile) {
+          const a = this.worldToScreen(solid.polygon[0].x, solid.polygon[0].z);
+          const b = this.worldToScreen(solid.polygon[1].x, solid.polygon[1].z);
+          ctx.save();
+          ctx.strokeStyle = '#9cf7df';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+          ctx.fillStyle = '#9cf7df';
+          ctx.font = '8px "Cascadia Mono", Consolas, monospace';
+          ctx.fillText('ТОРЕЦ', (a.x + b.x) / 2 + 5, (a.y + b.y) / 2 - 5);
+
+          const c = this.worldToScreen(solid.polygon[2].x, solid.polygon[2].z);
+          const d = this.worldToScreen(solid.polygon[3].x, solid.polygon[3].z);
+          ctx.strokeStyle = 'rgba(120, 215, 255, 0.85)';
+          ctx.lineWidth = 2.4;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(c.x, c.y);
+          ctx.lineTo(d.x, d.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.fillStyle = 'rgba(150, 225, 255, 0.9)';
+          ctx.fillText('АНТИТОРЕЦ', (c.x + d.x) / 2 + 5, (c.y + d.y) / 2 + 12);
+          ctx.restore();
+        }
 
         solid.polygon.forEach((point, index) => {
           const screen = this.worldToScreen(point.x, point.z);
@@ -2828,17 +3189,17 @@ export class LevelEditor {
             kind: 'vertex',
             index,
           }));
+          ctx.fillStyle = pointSelected ? '#f2f8ff' : (isProfile ? '#bff7e9' : (selected ? '#b9ddff' : '#4f8cdf'));
           const size = pointSelected ? 8 : 5;
-          ctx.fillStyle = pointSelected ? '#f2f8ff' : (selected ? '#b9ddff' : '#4f8cdf');
           ctx.fillRect(screen.x - size / 2, screen.y - size / 2, size, size);
           if (pointSelected) {
-            ctx.strokeStyle = '#3f7fdf';
+            ctx.strokeStyle = isProfile ? '#3fbf9e' : '#3f7fdf';
             ctx.lineWidth = 1;
             ctx.strokeRect(screen.x - size / 2, screen.y - size / 2, size, size);
           }
         });
 
-        if (solid.type !== 'prism') {
+        if (solid.type === 'pyramid_up' || solid.type === 'pyramid_down') {
           const apex = this.worldToScreen(solid.apex.x, solid.apex.z);
           ctx.save();
           ctx.strokeStyle = selected ? 'rgba(143, 199, 255, 0.7)' : 'rgba(63, 127, 223, 0.45)';
@@ -3187,6 +3548,87 @@ export class LevelEditor {
     ctx.fillStyle = 'rgba(180, 220, 255, 0.95)';
     ctx.font = '10px "Cascadia Mono", Consolas, monospace';
     ctx.fillText(`ТОЧЕК ТЕЛА: ${points.length} · ENTER — ЗАВЕРШИТЬ`, hintPosition.x + 14, hintPosition.y - 12);
+    ctx.restore();
+  }
+
+  drawDraftProfile(ctx) {
+    const points = this.draftProfile;
+    if (points.length === 0) return;
+    const step = this.altHeld ? SNAP_STEP / 8 : SNAP_STEP;
+    const mouseWorld = {
+      x: snap(this.mouse.worldX, step),
+      z: snap(this.mouse.worldZ, step),
+    };
+    const mouse = this.worldToScreen(mouseWorld.x, mouseWorld.z);
+    ctx.save();
+
+    if (points.length >= 2) {
+      const a = this.worldToScreen(points[0].x, points[0].z);
+      const b = this.worldToScreen(points[1].x, points[1].z);
+      ctx.strokeStyle = '#9cf7df';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.fillStyle = '#9cf7df';
+      ctx.font = '8px "Cascadia Mono", Consolas, monospace';
+      ctx.fillText('ТОРЕЦ', (a.x + b.x) / 2 + 5, (a.y + b.y) / 2 - 5);
+    }
+
+    ctx.strokeStyle = 'rgba(110, 230, 200, 0.75)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    const first = this.worldToScreen(points[0].x, points[0].z);
+    ctx.moveTo(first.x, first.y);
+    if (points.length === 1) {
+      ctx.lineTo(mouse.x, mouse.y);
+    } else if (points.length === 2) {
+      const second = this.worldToScreen(points[1].x, points[1].z);
+      ctx.lineTo(second.x, second.y);
+      ctx.lineTo(mouse.x, mouse.y);
+    } else {
+      const second = this.worldToScreen(points[1].x, points[1].z);
+      const third = this.worldToScreen(points[2].x, points[2].z);
+      ctx.lineTo(second.x, second.y);
+      ctx.lineTo(third.x, third.y);
+      ctx.lineTo(mouse.x, mouse.y);
+      ctx.closePath();
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    points.forEach((point, index) => {
+      const screen = this.worldToScreen(point.x, point.z);
+      ctx.fillStyle = index === 0 ? '#e9fff9' : '#0d2a24';
+      ctx.strokeStyle = '#9cf7df';
+      ctx.lineWidth = index === 0 ? 2 : 1.2;
+      const size = index === 0 ? 7 : 5;
+      ctx.fillRect(screen.x - size / 2, screen.y - size / 2, size, size);
+      ctx.strokeRect(screen.x - size / 2, screen.y - size / 2, size, size);
+    });
+
+    ctx.fillStyle = 'rgba(180, 255, 238, 0.95)';
+    ctx.font = '10px "Cascadia Mono", Consolas, monospace';
+    const label = points.length === 1
+      ? 'ТОЧКА 2 — КРАЙ ТОРЦА'
+      : points.length === 2
+        ? 'ТОЧКА 3 — АНТИТОРЕЦ СО СТОРОНЫ 2'
+        : 'ТОЧКА 4 — ЗАМКНУТЬ АНТИТОРЕЦ';
+    ctx.fillText(label, mouse.x + 14, mouse.y - 26);
+    ctx.fillStyle = 'rgba(140, 200, 185, 0.85)';
+    ctx.font = '8px "Cascadia Mono", Consolas, monospace';
+    ctx.fillText(`СЕТКА ${step.toFixed(3)} М`, mouse.x + 14, mouse.y - 14);
+
+    ctx.strokeStyle = 'rgba(200, 255, 240, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(mouse.x - 6, mouse.y);
+    ctx.lineTo(mouse.x + 6, mouse.y);
+    ctx.moveTo(mouse.x, mouse.y - 6);
+    ctx.lineTo(mouse.x, mouse.y + 6);
+    ctx.stroke();
     ctx.restore();
   }
 }

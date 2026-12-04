@@ -168,22 +168,95 @@ function addWallSection(target, x1, z1, x2, z2, y0, y1, nx, nz, material, textur
   }
 }
 
+/**
+ * Bilinear plan position inside a profile quadrilateral. `u` runs from the
+ * torец edge to the antitorец edge (0..1 across the end), `t` runs along the
+ * profile (0 = torец, 1 = antitorец).
+ */
+export function profilePlanPoint(solid, u, t) {
+  const p0 = solid.polygon[0];
+  const p1 = solid.polygon[1];
+  const p2 = solid.polygon[2];
+  const p3 = solid.polygon[3];
+  const w0 = (1 - u) * (1 - t);
+  const w1 = u * (1 - t);
+  const w2 = u * t;
+  const w3 = (1 - u) * t;
+  return {
+    x: p0.x * w0 + p1.x * w1 + p2.x * w2 + p3.x * w3,
+    z: p0.z * w0 + p1.z * w1 + p2.z * w2 + p3.z * w3,
+  };
+}
+
+/** 3D point of the profile: section (u,v) at length parameter t. */
+export function profilePointAt(solid, u, v, ends, t) {
+  const plan = profilePlanPoint(solid, u, t);
+  const bottom = ends.a.bottom + (ends.b.bottom - ends.a.bottom) * t;
+  const top = ends.a.top + (ends.b.top - ends.a.top) * t;
+  return [plan.x, bottom + v * (top - bottom), plan.z];
+}
+
+/**
+ * Inverse of the bilinear plan map. A convex quad has a unique solution; a few
+ * Newton steps converge quickly and are cheap enough for per-frame physics.
+ */
+export function profileUV(solid, x, z) {
+  const p0 = solid.polygon[0];
+  const p1 = solid.polygon[1];
+  const p2 = solid.polygon[2];
+  const p3 = solid.polygon[3];
+  let u = 0.5;
+  let t = 0.5;
+  for (let iteration = 0; iteration < 8; iteration++) {
+    const w0 = (1 - u) * (1 - t);
+    const w1 = u * (1 - t);
+    const w2 = u * t;
+    const w3 = (1 - u) * t;
+    const px = p0.x * w0 + p1.x * w1 + p2.x * w2 + p3.x * w3;
+    const pz = p0.z * w0 + p1.z * w1 + p2.z * w2 + p3.z * w3;
+    const dpuX = (p1.x - p0.x) * (1 - t) + (p2.x - p3.x) * t;
+    const dpuZ = (p1.z - p0.z) * (1 - t) + (p2.z - p3.z) * t;
+    const dptX = (p3.x - p0.x) * (1 - u) + (p2.x - p1.x) * u;
+    const dptZ = (p3.z - p0.z) * (1 - u) + (p2.z - p1.z) * u;
+    const rx = x - px;
+    const rz = z - pz;
+    const det = dpuX * dptZ - dpuZ * dptX;
+    if (Math.abs(det) < 1e-9) return null;
+    const du = (rx * dptZ - rz * dptX) / det;
+    const dt = (dpuX * rz - dpuZ * rx) / det;
+    u = clampUnit(u + du);
+    t = clampUnit(t + dt);
+    if (Math.abs(du) < 1e-6 && Math.abs(dt) < 1e-6) break;
+  }
+  if (u < -1e-4 || u > 1 + 1e-4 || t < -1e-4 || t > 1 + 1e-4) return null;
+  return { u: Math.min(1, Math.max(0, u)), t: Math.min(1, Math.max(0, t)) };
+}
+
+function clampUnit(value) {
+  return Math.min(1, Math.max(0, value));
+}
+
 function faceNormal(points) {
-  const a = points[0];
-  const b = points[1];
-  const c = points[2];
-  const ux = b[0] - a[0];
-  const uy = b[1] - a[1];
-  const uz = b[2] - a[2];
-  const vx = c[0] - a[0];
-  const vy = c[1] - a[1];
-  const vz = c[2] - a[2];
-  const nx = uy * vz - uz * vy;
-  const ny = uz * vx - ux * vz;
-  const nz = ux * vy - uy * vx;
-  const length = Math.hypot(nx, ny, nz);
-  if (length < 1e-9) return [0, 1, 0];
-  return [nx / length, ny / length, nz / length];
+  // Use the first non-degenerate triple: a point inserted on an edge can make
+  // the first three vertices of a section collinear.
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[0];
+    const b = points[i];
+    const c = points[i + 1];
+    const ux = b[0] - a[0];
+    const uy = b[1] - a[1];
+    const uz = b[2] - a[2];
+    const vx = c[0] - a[0];
+    const vy = c[1] - a[1];
+    const vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz);
+    if (length < 1e-9) continue;
+    return [nx / length, ny / length, nz / length];
+  }
+  return [0, 1, 0];
 }
 
 function projectUv(point, normal, worldScale) {
@@ -217,7 +290,27 @@ export function getPolyhedronFaces(level, sectorIndex) {
     center.x /= polygon.length;
     center.z /= polygon.length;
     const midY = (bottom + top) * 0.5;
-    const solidCenter = [center.x, midY, center.z];
+    let solidCenter = [center.x, midY, center.z];
+    if (solid.type === 'profile') {
+      const profileEnds = level.getProfileEnds(solid, sector);
+      // The section centroid is guaranteed to lie inside a convex section;
+      // the unit-square centre (0.5, 0.5) is not, e.g. for a small off-centre
+      // pipe. An outside reference point flips face normals and culls them.
+      const sectionCenter = solid.section.reduce((acc, point) => {
+        acc.u += point.x;
+        acc.v += point.y;
+        return acc;
+      }, { u: 0, v: 0 });
+      sectionCenter.u /= solid.section.length;
+      sectionCenter.v /= solid.section.length;
+      const near = profilePointAt(solid, sectionCenter.u, sectionCenter.v, profileEnds, 0);
+      const far = profilePointAt(solid, sectionCenter.u, sectionCenter.v, profileEnds, 1);
+      solidCenter = [
+        (near[0] + far[0]) * 0.5,
+        (near[1] + far[1]) * 0.5,
+        (near[2] + far[2]) * 0.5,
+      ];
+    }
     const hasBottomCap = bottom > sector.floorHeight + 1e-4;
     const hasTopCap = top < sector.ceilingHeight - 1e-4;
 
@@ -247,7 +340,23 @@ export function getPolyhedronFaces(level, sectorIndex) {
       });
     };
 
-    if (solid.type === 'prism') {
+    if (solid.type === 'profile') {
+      const ends = level.getProfileEnds(solid, sector);
+      const map = (point, t) => profilePointAt(solid, point.x, point.y, ends, t);
+      const near = solid.section.map((point) => map(point, 0));
+      const far = solid.section.map((point) => map(point, 1));
+      orientOutward(near, solid.endMaterials[0], 'end', 0);
+      orientOutward(far, solid.endMaterials[1], 'end', 1);
+      for (let edgeIndex = 0; edgeIndex < solid.section.length; edgeIndex++) {
+        const next = (edgeIndex + 1) % solid.section.length;
+        orientOutward([
+          near[edgeIndex],
+          near[next],
+          far[next],
+          far[edgeIndex],
+        ], solid.wallMaterials[edgeIndex], 'side', edgeIndex);
+      }
+    } else if (solid.type === 'prism') {
       if (hasBottomCap) {
         orientOutward(
           polygon.map((point) => [point.x, bottom, point.z]).reverse(),
@@ -325,16 +434,35 @@ function appendPolyhedra(vertices, level, sectorIndex, texturePack) {
     const normal = face.normal;
 
     const emit = (points) => {
-      const uv = points.map((point) => {
+      let triangle = points;
+      if (triangle.length === 3) {
+        // Final safety net: make the GL winding (CCW front face) agree with
+        // the outward face normal. This keeps profiles visible no matter how
+        // the user ordered the quadrilateral in the 2D editor.
+        const ux = triangle[1][0] - triangle[0][0];
+        const uy = triangle[1][1] - triangle[0][1];
+        const uz = triangle[1][2] - triangle[0][2];
+        const vx = triangle[2][0] - triangle[0][0];
+        const vy = triangle[2][1] - triangle[0][1];
+        const vz = triangle[2][2] - triangle[0][2];
+        const nx = uy * vz - uz * vy;
+        const ny = uz * vx - ux * vz;
+        const nz = ux * vy - uy * vx;
+        if (Math.hypot(nx, ny, nz) < 1e-9) return;
+        if (nx * normal[0] + ny * normal[1] + nz * normal[2] < 0) {
+          triangle = [triangle[0], triangle[2], triangle[1]];
+        }
+      }
+      const uv = triangle.map((point) => {
         const [u, v] = projectUv(point, normal, worldScale);
         return transformUv(u, v, material);
       });
-      for (let i = 0; i < points.length; i++) {
+      for (let i = 0; i < triangle.length; i++) {
         pushVertex(
           vertices,
-          points[i][0],
-          points[i][1],
-          points[i][2],
+          triangle[i][0],
+          triangle[i][1],
+          triangle[i][2],
           normal[0],
           normal[1],
           normal[2],
@@ -351,15 +479,24 @@ function appendPolyhedra(vertices, level, sectorIndex, texturePack) {
       emit([face.points[0], face.points[2], face.points[3]]);
     } else if (face.points.length > 4) {
       const polygon2d = face.points.map((point) => ({ x: point[0], z: point[2] }));
-      const sourceSign = Math.sign(polygonSignedArea(polygon2d));
-      for (const triangle of triangulatePolygon(polygon2d)) {
-        // triangulatePolygon normalizes its working polygon to CCW. That is
-        // fine for floors/ceilings, but an already oriented cap may be CW:
-        // preserve the face winding so back-face culling keeps the cap visible.
-        const indices = Math.sign(triangleWindingSign(polygon2d, triangle)) === sourceSign
-          ? triangle
-          : [...triangle].reverse();
-        emit(indices.map((index) => face.points[index]));
+      const area = polygonSignedArea(polygon2d);
+      if (Math.abs(area) < 1e-9) {
+        // A vertical cap (profile end face) projects onto a line in plan.
+        // The section is convex, so a fan from the first point is valid.
+        for (let i = 1; i < face.points.length - 1; i++) {
+          emit([face.points[0], face.points[i], face.points[i + 1]]);
+        }
+      } else {
+        const sourceSign = Math.sign(area);
+        for (const triangle of triangulatePolygon(polygon2d)) {
+          // triangulatePolygon normalizes its working polygon to CCW. That is
+          // fine for floors/ceilings, but an already oriented cap may be CW:
+          // preserve the face winding so back-face culling keeps the cap visible.
+          const indices = Math.sign(triangleWindingSign(polygon2d, triangle)) === sourceSign
+            ? triangle
+            : [...triangle].reverse();
+          emit(indices.map((index) => face.points[index]));
+        }
       }
     } else {
       emit(face.points);

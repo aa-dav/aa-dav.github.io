@@ -70,7 +70,106 @@ function pointKey(x, z) {
   return `${quantize(x)},${quantize(z)}`;
 }
 
-export const POLYHEDRON_TYPES = ['prism', 'pyramid_up', 'pyramid_down'];
+export const POLYHEDRON_TYPES = ['prism', 'pyramid_up', 'pyramid_down', 'profile'];
+
+/**
+ * Cross-section of a profile is edited in a unit square: x runs along the end
+ * face (the first parallelogram edge), y runs from the bottom to the top.
+ */
+export function defaultProfileSection() {
+  return [
+    { x: 0, y: 0 },
+    { x: 1, y: 0 },
+    { x: 1, y: 1 },
+    { x: 0, y: 1 },
+  ];
+}
+
+function sectionSignedArea(points) {
+  let area = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    area += a.x * b.y - b.x * a.y;
+  }
+  return area / 2;
+}
+
+function isConvexSection(points, epsilon = 1e-4) {
+  if (!Array.isArray(points) || points.length < 3) return false;
+  let sign = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const c = points[(i + 2) % points.length];
+    const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(cross) <= epsilon) continue;
+    const current = Math.sign(cross);
+    if (sign === 0) sign = current;
+    else if (current !== sign) return false;
+  }
+  return sign !== 0;
+}
+
+/** Clamps the section to the unit square, drops duplicates and enforces convexity. */
+export function normalizeSection(raw) {
+  const points = [];
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    let x;
+    let y;
+    if (Array.isArray(entry)) {
+      x = Number(entry[0]);
+      y = Number(entry[1]);
+    } else if (entry && typeof entry === 'object') {
+      x = Number(entry.x ?? entry.u);
+      y = Number(entry.y ?? entry.v);
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    x = clamp(x, 0, 1);
+    y = clamp(y, 0, 1);
+    const previous = points[points.length - 1];
+    if (previous && Math.abs(previous.x - x) < 1e-6 && Math.abs(previous.y - y) < 1e-6) continue;
+    points.push({ x, y });
+  }
+  if (points.length > 1) {
+    const first = points[0];
+    const last = points[points.length - 1];
+    if (Math.abs(first.x - last.x) < 1e-6 && Math.abs(first.y - last.y) < 1e-6) points.pop();
+  }
+  if (points.length < 3) return null;
+  if (sectionSignedArea(points) < 0) points.reverse();
+  if (!isConvexSection(points)) return null;
+  if (Math.abs(sectionSignedArea(points)) < 1e-4) return null;
+  return points;
+}
+
+/**
+ * A profile is defined by an arbitrary convex quadrilateral. The first edge
+ * (p0..p1) is the torец, the opposite edge (p3..p2) is the antitorец; the solid
+ * is interpolated between them, so it can widen or narrow along its length.
+ */
+function normalizeProfilePolygon(raw) {
+  const points = cleanPolygon(raw || []);
+  if (points.length !== 4) return null;
+  if (!isConvexPolygon(points)) return null;
+  if (Math.abs(polygonSignedArea(points)) < 1e-3) return null;
+  return points;
+}
+
+function normalizeProfileEnd(source, fallback, floor, ceiling) {
+  const read = (value, defaultValue) => (
+    Number.isFinite(Number(value)) ? Number(value) : defaultValue
+  );
+  let bottom = clamp(read(source?.bottomHeight, fallback.bottom), floor, ceiling);
+  let top = clamp(read(source?.topHeight, fallback.top), floor, ceiling);
+  if (top < bottom) top = bottom;
+  return {
+    bottomHeight: bottom,
+    topHeight: top,
+    attachFloor: Boolean(source?.attachFloor ?? fallback.attachFloor),
+    attachCeiling: Boolean(source?.attachCeiling ?? fallback.attachCeiling),
+  };
+}
 
 export function isConvexPolygon(points, epsilon = 1e-6) {
   if (!Array.isArray(points) || points.length < 3) return false;
@@ -150,17 +249,32 @@ function normalizeEmitters(rawList) {
 
 export function normalizePolyhedron(raw, sector, index = 0) {
   if (!raw || typeof raw !== 'object') return null;
-  const polygon = cleanPolygon(raw.polygon);
-  if (polygon.length < 3) return null;
-  if (!isConvexPolygon(polygon)) {
-    throw new Error(`Многогранник ${raw.id || '?'}: контур должен быть выпуклым.`);
-  }
   let type = String(raw.type || 'prism');
   if (type === 'pyramid-up') type = 'pyramid_up';
   if (type === 'pyramid-down') type = 'pyramid_down';
   if (!POLYHEDRON_TYPES.includes(type)) type = 'prism';
+  const isProfile = type === 'profile';
+
+  const polygon = isProfile ? normalizeProfilePolygon(raw.polygon) : cleanPolygon(raw.polygon);
+  if (!polygon || polygon.length < 3) {
+    if (isProfile) throw new Error(`Профиль ${raw.id || '?'}: нужен выпуклый четырёхугольник.`);
+    return null;
+  }
+  if (!isProfile && !isConvexPolygon(polygon)) {
+    throw new Error(`Многогранник ${raw.id || '?'}: контур должен быть выпуклым.`);
+  }
 
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `solid-${index + 1}`;
+  let section = null;
+  if (isProfile) {
+    section = normalizeSection(raw.section);
+    if (!section) {
+      if (raw.section !== undefined && raw.section !== null) {
+        throw new Error(`Профиль ${id}: сечение должно быть выпуклым многоугольником в единичном квадрате.`);
+      }
+      section = defaultProfileSection();
+    }
+  }
   const floor = Number(sector.floorHeight) || 0;
   const ceiling = Number.isFinite(sector.ceilingHeight) ? sector.ceilingHeight : floor + 4;
   const minHeight = Math.min(floor, ceiling);
@@ -174,6 +288,21 @@ export function normalizePolyhedron(raw, sector, index = 0) {
   let bottomHeight = clampHeight(raw.bottomHeight, floor);
   let topHeight = clampHeight(raw.topHeight, Math.min(maxHeight, floor + 2.5));
   if (topHeight < bottomHeight) topHeight = bottomHeight;
+
+  let endA = null;
+  let endB = null;
+  if (isProfile) {
+    const fallback = {
+      bottom: bottomHeight,
+      top: topHeight,
+      attachFloor: Boolean(raw.attachFloor),
+      attachCeiling: Boolean(raw.attachCeiling),
+    };
+    endA = normalizeProfileEnd(raw.endA, fallback, floor, ceiling);
+    endB = normalizeProfileEnd(raw.endB, fallback, floor, ceiling);
+    bottomHeight = endA.bottomHeight;
+    topHeight = endA.topHeight;
+  }
 
   const center = polygon.reduce((acc, point) => {
     acc.x += point.x;
@@ -193,21 +322,35 @@ export function normalizePolyhedron(raw, sector, index = 0) {
   if (!Number.isFinite(apex.x) || !Number.isFinite(apex.z)) apex = { x: center.x, z: center.z };
 
   const fallbackWall = sector.wallMaterials?.[0] || sector.defaults?.wallMaterial || { texture: 'brick_red' };
-  const wallMaterials = Array.from({ length: polygon.length }, (_, edgeIndex) => {
+  const materialCount = isProfile ? section.length : polygon.length;
+  const wallMaterials = Array.from({ length: materialCount }, (_, edgeIndex) => {
     const source = Array.isArray(raw.wallMaterials) ? raw.wallMaterials[edgeIndex] : null;
     return normalizeMaterial(source || raw.wallMaterial || sector.wallMaterials?.[edgeIndex] || fallbackWall, fallbackWall);
   });
+  const endMaterials = isProfile
+    ? [
+      normalizeMaterial(
+        (Array.isArray(raw.endMaterials) ? raw.endMaterials[0] : null) || raw.topMaterial || sector.ceilingMaterial,
+        sector.ceilingMaterial || fallbackWall,
+      ),
+      normalizeMaterial(
+        (Array.isArray(raw.endMaterials) ? raw.endMaterials[1] : null) || raw.bottomMaterial || sector.floorMaterial,
+        sector.floorMaterial || fallbackWall,
+      ),
+    ]
+    : null;
 
   return {
     id,
     name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `Тело ${index + 1}`,
     type,
     polygon,
+    ...(isProfile ? { section, endMaterials, endA, endB } : {}),
     apex,
     bottomHeight,
     topHeight,
-    attachFloor: Boolean(raw.attachFloor),
-    attachCeiling: Boolean(raw.attachCeiling),
+    attachFloor: isProfile ? endA.attachFloor : Boolean(raw.attachFloor),
+    attachCeiling: isProfile ? endA.attachCeiling : Boolean(raw.attachCeiling),
     wallMaterials,
     topMaterial: normalizeMaterial(raw.topMaterial || sector.ceilingMaterial, sector.ceilingMaterial),
     bottomMaterial: normalizeMaterial(raw.bottomMaterial || sector.floorMaterial, sector.floorMaterial),
@@ -383,7 +526,30 @@ export class Level {
     return sector;
   }
 
+  getProfileEnds(polyhedron, sector) {
+    const floor = sector.floorHeight;
+    const ceiling = sector.ceilingHeight;
+    const resolve = (end) => {
+      let bottom = end.attachFloor ? floor : clamp(end.bottomHeight, floor, ceiling);
+      let top = end.attachCeiling ? ceiling : clamp(end.topHeight, floor, ceiling);
+      if (top < bottom) {
+        if (end.attachFloor && !end.attachCeiling) top = bottom;
+        else if (end.attachCeiling && !end.attachFloor) bottom = top;
+        else top = bottom;
+      }
+      return { bottom, top };
+    };
+    return { a: resolve(polyhedron.endA), b: resolve(polyhedron.endB) };
+  }
+
   getPolyhedronHeights(polyhedron, sector) {
+    if (polyhedron.type === 'profile' && polyhedron.endA && polyhedron.endB) {
+      const ends = this.getProfileEnds(polyhedron, sector);
+      return {
+        bottom: Math.min(ends.a.bottom, ends.b.bottom),
+        top: Math.max(ends.a.top, ends.b.top),
+      };
+    }
     const floor = sector.floorHeight;
     const ceiling = sector.ceilingHeight;
     let bottom = polyhedron.attachFloor ? floor : clamp(polyhedron.bottomHeight, floor, ceiling);
@@ -1054,6 +1220,15 @@ export class Level {
           wallMaterials: solid.wallMaterials.map((material) => cloneMaterial(material)),
           topMaterial: cloneMaterial(solid.topMaterial),
           bottomMaterial: cloneMaterial(solid.bottomMaterial),
+          ...(solid.type === 'profile' ? {
+            section: solid.section.map((point) => [
+              Math.round(point.x * 1000000) / 1000000,
+              Math.round(point.y * 1000000) / 1000000,
+            ]),
+            endMaterials: solid.endMaterials.map((material) => cloneMaterial(material)),
+            endA: { ...solid.endA },
+            endB: { ...solid.endB },
+          } : {}),
         })),
         polygon: sector.polygon.map((point) => [
           Math.round(point.x * 1000) / 1000,
@@ -1093,6 +1268,24 @@ export function validateLevelData(data) {
       for (const solid of sector.polyhedra) {
         if (!Array.isArray(solid.polygon) || solid.polygon.length < 3) {
           return `Сектор ${sector.id || '?'}: многогранник ${solid.id || '?'} должен иметь минимум 3 вершины.`;
+        }
+        if (solid.type === 'profile') {
+          if (solid.polygon.length !== 4) {
+            return `Сектор ${sector.id || '?'}: профиль ${solid.id || '?'} должен иметь 4 вершины.`;
+          }
+          if (!Array.isArray(solid.section) || solid.section.length < 3) {
+            return `Сектор ${sector.id || '?'}: профиль ${solid.id || '?'} должен иметь сечение минимум из 3 вершин.`;
+          }
+          const section = normalizeSection(solid.section);
+          if (!section) {
+            return `Сектор ${sector.id || '?'}: сечение профиля ${solid.id || '?'} должно быть выпуклым.`;
+          }
+          if (!isConvexPolygon(solid.polygon.map((point) => (
+            Array.isArray(point) ? { x: point[0], z: point[1] } : point
+          )))) {
+            return `Сектор ${sector.id || '?'}: контур профиля ${solid.id || '?'} должен быть выпуклым.`;
+          }
+          continue;
         }
         if (!isConvexPolygon(solid.polygon.map((point) => (
           Array.isArray(point) ? { x: point[0], z: point[1] } : point

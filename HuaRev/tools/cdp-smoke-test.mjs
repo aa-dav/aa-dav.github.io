@@ -333,12 +333,19 @@ async function main() {
   check('emitter cube visible in 3D editor', emitterGizmo.showEmitters === true && emitterGizmo.count === 1, emitterGizmo);
 
   await getValue(`(() => window.__HUAREV__.camera.setPose([0, 1.6, 3], 0, 0))()`);
-  await delay(300);
-  const emitterTarget = await getValue(`(() => {
-    const target = window.__HUAREV__.target;
-    return target ? { kind: target.kind, id: target.emitter?.id || null } : null;
+  await delay(600);
+  const emitterAim = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const target = app.target;
+    return {
+      target: target ? { kind: target.kind, id: target.emitter?.id || null, surface: target.surface || null } : null,
+      mode: app.mode,
+      camera: Array.from(app.camera.position),
+      emitters: app.level.emitters.map((emitter) => [emitter.id, emitter.x, emitter.y, emitter.z]),
+    };
   })()`);
-  check('crosshair targets the emitter cube', emitterTarget?.kind === 'emitter' && emitterTarget.id === 'emitter-wind', emitterTarget);
+  check('crosshair targets the emitter cube', emitterAim.target?.kind === 'emitter'
+    && emitterAim.target.id === 'emitter-wind', emitterAim);
 
   const heightBefore = await getValue('window.__HUAREV__.level.emitters[0].y');
   await key('PageUp', 'PageUp', 33);
@@ -350,6 +357,362 @@ async function main() {
   // texture/height rays used by the checks below.
   await getValue(`window.__HUAREV__.loadLevelData(${JSON.stringify(MINIMAL_LEVEL)})`);
   await delay(300);
+
+  const profileInfo = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const level = app.level;
+    const sector = level.sectors[0];
+    const before = app.renderer.sectorMeshes[0].triangleCount;
+    const solid = level.createPolyhedron(sector.id, 'profile', {
+      polygon: [[-2, -2], [2, -2], [2, 2], [-2, 2]],
+      section: [[0, 0], [0.5, 0], [1, 0.5], [0.5, 1], [0, 0.5]],
+      attachFloor: false,
+      attachCeiling: false,
+      bottomHeight: 1,
+      topHeight: 3,
+    });
+    app.renderer.buildLevel(level);
+    const json = JSON.parse(JSON.stringify(level.toJSON())).sectors[0].polyhedra
+      .find((item) => item.id === solid.id);
+    const under = app.player.findSupport(0, 0, 0);
+    const onTop = app.player.findSupport(0, 0, 3);
+    let concaveRejected = false;
+    try {
+      level.createPolyhedron(sector.id, 'profile', {
+        polygon: [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+        section: [[0, 0], [1, 0], [0.4, 0.4], [1, 1], [0, 1]],
+        bottomHeight: 1,
+        topHeight: 2,
+      });
+    } catch {
+      concaveRejected = true;
+    }
+    app.sectionEditor.openFor(solid);
+    const sectionPanel = document.getElementById('section-editor').getAttribute('aria-hidden');
+    app.sectionEditor.insertOnEdge(0, { x: 0.25, y: 0 });
+    const sectionAfterAdd = solid.section.length;
+    const beforeMirror = solid.section.map((point) => ({ ...point }));
+    app.sectionEditor.mirror('x');
+    const mirrorOk = solid.section.every((point) => beforeMirror.some((source) => (
+      Math.abs(1 - source.x - point.x) < 1e-6 && Math.abs(source.y - point.y) < 1e-6
+    )));
+    const lengthBeforeRotate = solid.section.length;
+    app.sectionEditor.rotate(-1);
+    const rotatedOk = solid.section.length === lengthBeforeRotate
+      && solid.section.every((point) => point.x >= -1e-9 && point.x <= 1 + 1e-9
+        && point.y >= -1e-9 && point.y <= 1 + 1e-9);
+    const wallCount = solid.wallMaterials.length;
+    app.sectionEditor.close();
+    const result = {
+      type: solid.type,
+      vertices: solid.polygon.length,
+      derived: [solid.polygon[3].x, solid.polygon[3].z],
+      section: solid.section.length,
+      sectionAfterAdd,
+      wallCount,
+      mirrorOk,
+      rotatedOk,
+      jsonSection: json.section.length,
+      jsonType: json.type,
+      triangles: app.renderer.sectorMeshes[0].triangleCount - before,
+      underCeiling: under?.ceiling ?? null,
+      underFloor: under?.floor ?? null,
+      topFloor: onTop?.floor ?? null,
+      topIsSolid: Boolean(onTop?.solid),
+      concaveRejected,
+      sectionPanel,
+    };
+    level.removePolyhedronById(sector.id, solid.id);
+    app.renderer.buildLevel(level);
+
+    // A pipe at chest height must block the player even when its ankle-level
+    // section is empty (the section starts above the unit-square bottom).
+    const raised = level.createPolyhedron(sector.id, 'profile', {
+      polygon: [[-1, -1], [1, -1], [1, 1], [-1, 1]],
+      section: [[0.5, 0.35], [0.75, 0.5], [0.75, 0.7], [0.5, 0.85], [0.25, 0.7], [0.25, 0.5]],
+      attachFloor: false,
+      attachCeiling: false,
+      bottomHeight: 1.2,
+      topHeight: 1.8,
+    });
+    app.renderer.buildLevel(level);
+    const walker = app.player;
+    walker.teleportEye([-4, 1.62, 0], Math.PI / 2, 0);
+    const walkInput = {
+      consumeMouse: () => ({ dx: 0, dy: 0 }),
+      isDown: (code) => code === 'KeyW',
+      consumePressed: () => false,
+    };
+    for (let i = 0; i < 200; i++) walker.update(1 / 60, walkInput);
+    result.blockedX = walker.feet[0];
+    result.blockedFeetY = walker.feet[1];
+    level.removePolyhedronById(sector.id, raised.id);
+
+    // A tapered profile: the two ends have independent heights and the top
+    // surface therefore slopes along the length.
+    const taper = level.createPolyhedron(sector.id, 'profile', {
+      polygon: [[-3, 3], [3, 3], [1, 6], [-1, 6]],
+      section: [[0, 0], [1, 0], [1, 1], [0, 1]],
+      endA: { bottomHeight: 0, topHeight: 1, attachFloor: false, attachCeiling: false },
+      endB: { bottomHeight: 2, topHeight: 3, attachFloor: false, attachCeiling: false },
+    });
+    app.renderer.buildLevel(level);
+    const taperJson = JSON.parse(JSON.stringify(level.toJSON())).sectors[0].polyhedra
+      .find((item) => item.id === taper.id);
+    result.taperLow = app.player.findSupport(0, 3.2, 3)?.floor ?? null;
+    result.taperHigh = app.player.findSupport(0, 5.8, 3)?.floor ?? null;
+    result.jsonEndA = taperJson.endA;
+    result.jsonEndB = taperJson.endB;
+    level.removePolyhedronById(sector.id, taper.id);
+    app.renderer.buildLevel(level);
+    return result;
+  })()`);
+  check('profile footprint is a convex quadrilateral', profileInfo.type === 'profile'
+    && profileInfo.vertices === 4
+    && Math.abs(profileInfo.derived[0] + 2) < 1e-6
+    && Math.abs(profileInfo.derived[1] - 2) < 1e-6, profileInfo);
+  check('profile ends are exported independently', profileInfo.jsonEndA?.topHeight === 0 + 1
+    && profileInfo.jsonEndB?.topHeight === 3
+    && profileInfo.jsonEndB?.bottomHeight === 2, profileInfo);
+  check('tapered profile changes its top along the length', profileInfo.taperHigh !== null
+    && profileInfo.taperLow !== null
+    && profileInfo.taperHigh - profileInfo.taperLow > 1, profileInfo);
+  check('profile section is stored and exported', profileInfo.jsonSection === 5
+    && profileInfo.jsonType === 'profile', profileInfo);
+  check('profile section editor adds a point', profileInfo.sectionAfterAdd === profileInfo.jsonSection + 1
+    && profileInfo.wallCount === profileInfo.sectionAfterAdd, profileInfo);
+  check('profile section mirrors across axis', profileInfo.mirrorOk === true, profileInfo);
+  check('profile section rotates 90 degrees inside the unit square', profileInfo.rotatedOk === true, profileInfo);
+  check('profile builds extra 3D geometry', profileInfo.triangles > 0, profileInfo);
+  check('profile works as a ceiling and a walkable top', profileInfo.underCeiling === 1
+    && profileInfo.topFloor === 3 && profileInfo.topIsSolid, profileInfo);
+  check('profile blocks the player like a solid', profileInfo.blockedX < -0.75
+    && profileInfo.blockedFeetY > -0.01, profileInfo);
+  check('concave profile section is rejected', profileInfo.concaveRejected === true, profileInfo);
+  check('profile section editor opens', profileInfo.sectionPanel === 'false', profileInfo);
+
+  const profileNormals = await getValue(`(async () => {
+    const app = window.__HUAREV__;
+    const level = app.level;
+    const sector = level.sectors[0];
+    const geo = await import('./js/geometry.js');
+    const shapes = [
+      { polygon: [[-2, -2], [2, -2], [2, 2], [-2, 2]], section: [[0.6, 0.6], [0.9, 0.6], [0.9, 0.9], [0.6, 0.9]] },
+      { polygon: [[-2, -2], [-2, 2], [2, 2], [2, -2]], section: [[0.6, 0.6], [0.9, 0.6], [0.9, 0.9], [0.6, 0.9]] },
+      { polygon: [[-2, -2], [2, -2], [2, 2], [-2, 2]], section: [[0, 0], [0.5, 0], [1, 0], [1, 1], [0, 1]] },
+    ];
+    let minDot = Infinity;
+    let count = 0;
+    for (const shape of shapes) {
+      const solid = level.createPolyhedron(sector.id, 'profile', {
+        polygon: shape.polygon,
+        section: shape.section,
+        endA: { bottomHeight: 0, topHeight: 2, attachFloor: false, attachCeiling: false },
+        endB: { bottomHeight: 0, topHeight: 2, attachFloor: false, attachCeiling: false },
+      });
+      const ends = level.getProfileEnds(solid, sector);
+      const section = solid.section;
+      const centre = section.reduce(
+        (acc, point) => ({ x: acc.x + point.x / section.length, y: acc.y + point.y / section.length }),
+        { x: 0, y: 0 },
+      );
+      const near = geo.profilePointAt(solid, centre.x, centre.y, ends, 0);
+      const far = geo.profilePointAt(solid, centre.x, centre.y, ends, 1);
+      const solidCentre = [
+        (near[0] + far[0]) / 2,
+        (near[1] + far[1]) / 2,
+        (near[2] + far[2]) / 2,
+      ];
+      for (const face of geo.getPolyhedronFaces(level, 0).filter((item) => item.polyhedron === solid)) {
+        const faceCentre = face.points.reduce(
+          (acc, point) => [
+            acc[0] + point[0] / face.points.length,
+            acc[1] + point[1] / face.points.length,
+            acc[2] + point[2] / face.points.length,
+          ],
+          [0, 0, 0],
+        );
+        const dot = face.normal[0] * (faceCentre[0] - solidCentre[0])
+          + face.normal[1] * (faceCentre[1] - solidCentre[1])
+          + face.normal[2] * (faceCentre[2] - solidCentre[2]);
+        minDot = Math.min(minDot, dot);
+        count += 1;
+      }
+      level.removePolyhedronById(sector.id, solid.id);
+    }
+    app.renderer.buildLevel(level);
+    return { minDot, count };
+  })()`);
+  check('profile faces stay outward for either winding and off-centre sections',
+    profileNormals.minDot > -1e-6 && profileNormals.count >= 18, profileNormals);
+
+  const profileHeights = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const editor = app.editor;
+    const level = app.level;
+    const sector = level.sectors[0];
+    const solid = level.createPolyhedron(sector.id, 'profile', {
+      polygon: [[-2, -2], [2, -2], [2, 2], [-2, 2]],
+      section: [[0, 0], [1, 0], [1, 1], [0, 1]],
+      endA: { bottomHeight: 0, topHeight: 1, attachFloor: true, attachCeiling: false },
+      endB: { bottomHeight: 0, topHeight: 1, attachFloor: false, attachCeiling: false },
+    });
+    app.renderer.buildLevel(level);
+    editor.selectPolyhedron(sector.id, solid.id, false);
+    editor.refreshInspector();
+    const ends = () => {
+      const resolved = level.getProfileEnds(solid, sector);
+      return { a: [resolved.a.bottom, resolved.a.top], b: [resolved.b.bottom, resolved.b.top] };
+    };
+    const setHeight = (id, value) => {
+      const input = document.getElementById(id);
+      input.value = String(value);
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const before = ends();
+    setHeight('profile-a-height', 2);
+    const afterA = ends();
+    setHeight('profile-b-height', 1.5);
+    const afterB = ends();
+    const fields = {
+      aHeight: document.getElementById('profile-a-height').value,
+      bHeight: document.getElementById('profile-b-height').value,
+    };
+    level.removePolyhedronById(sector.id, solid.id);
+    editor.clearSelection();
+    app.renderer.buildLevel(level);
+    return { before, afterA, afterB, fields };
+  })()`);
+  check('profile end height fields resize each end independently',
+    profileHeights.afterA.a[1] === 2
+    && profileHeights.afterA.b[1] === 1
+    && profileHeights.afterB.b[1] === 1.5
+    && profileHeights.fields.aHeight === '2'
+    && profileHeights.fields.bHeight === '1.5', profileHeights);
+
+  const profileFace = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const level = app.level;
+    const sector = level.sectors[0];
+    const solid = level.createPolyhedron(sector.id, 'profile', {
+      polygon: [[-2, -2], [2, -2], [2, 2], [-2, 2]],
+      section: [[0, 0], [1, 0], [1, 1], [0, 1]],
+      attachFloor: false,
+      attachCeiling: false,
+      bottomHeight: 1,
+      topHeight: 3,
+    });
+    app.renderer.buildLevel(level);
+    app.setMode('editor3d', { requestPointerLock: false });
+    app.camera.setPose([0, 1.6, -5], Math.PI, 0);
+    return solid.id;
+  })()`);
+  await delay(600);
+  const profileHit = await getValue(`(() => {
+    const target = window.__HUAREV__.target;
+    return target ? {
+      surface: target.surface,
+      faceType: target.faceType,
+      label: target.label,
+      texture: target.material?.texture || null,
+    } : null;
+  })()`);
+  check('profile end face is raycastable in 3D', profileHit?.surface === 'polyhedron'
+    && profileHit.faceType === 'end' && profileHit.label.includes('ТОРЕЦ'), profileHit);
+  await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const sector = app.level.sectors[0];
+    app.level.removePolyhedronById(sector.id, ${JSON.stringify(profileFace)});
+    app.renderer.buildLevel(app.level);
+    app.setMode('topdown', { requestPointerLock: false });
+  })()`);
+
+  const profileCreated = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const editor = app.editor;
+    const before = app.level.sectors.reduce((sum, sector) => sum + sector.polyhedra.length, 0);
+    document.getElementById('btn-add-profile').click();
+    const startedActive = document.getElementById('btn-add-profile').classList.contains('is-active');
+    const canvas = document.getElementById('editor-canvas');
+    const rect = canvas.getBoundingClientRect();
+    for (const [x, z] of [[-3, 3], [3, 3], [3, 7], [-3, 7]]) {
+      const screen = editor.worldToScreen(x, z);
+      const options = {
+        clientX: rect.left + screen.x,
+        clientY: rect.top + screen.y,
+        button: 0,
+        pointerId: 1,
+        pointerType: 'mouse',
+        bubbles: true,
+      };
+      canvas.dispatchEvent(new PointerEvent('pointerdown', options));
+      canvas.dispatchEvent(new PointerEvent('pointerup', options));
+    }
+    const created = app.level.sectors.flatMap((sector) => sector.polyhedra).find((solid) => solid.type === 'profile');
+    return {
+      before,
+      after: app.level.sectors.reduce((sum, sector) => sum + sector.polyhedra.length, 0),
+      tool: editor.tool,
+      startedActive,
+      finishedActive: document.getElementById('btn-add-profile').classList.contains('is-active'),
+      vertices: created?.polygon.length || 0,
+      section: created?.section.length || 0,
+      derived: created ? [created.polygon[3].x, created.polygon[3].z] : null,
+    };
+  })()`);
+  check('profile tool creates a four-point profile in 2D', profileCreated.after === profileCreated.before + 1
+    && profileCreated.vertices === 4
+    && profileCreated.section >= 3, profileCreated);
+  check('profile button stays highlighted while drawing', profileCreated.startedActive === true
+    && profileCreated.finishedActive === false, profileCreated);
+
+  const priority = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const editor = app.editor;
+    const level = app.level;
+    const sector = level.sectors[0];
+    const make = (polygon, topHeight) => level.createPolyhedron(sector.id, 'prism', {
+      polygon,
+      bottomHeight: 0,
+      topHeight,
+      attachFloor: true,
+      attachCeiling: false,
+    });
+    const first = make([[0, 0], [4, 0], [4, 4], [0, 4]], 2);
+    const second = make([[0, 0], [2, 0], [2, 2], [0, 2]], 1);
+    const corner = make([[8, 8], [6, 8], [6, 6], [8, 6]], 1);
+    app.renderer.buildLevel(level);
+    const shared = editor.worldToScreen(0, 0);
+    const cornerPoint = editor.worldToScreen(8, 8);
+    const candidateAt = (screen) => editor.findPointCandidates(screen.x, screen.y)[0];
+    editor.selectPolyhedron(sector.id, first.id, false);
+    const whenFirst = candidateAt(shared);
+    editor.selectPolyhedron(sector.id, second.id, false);
+    const whenSecond = candidateAt(shared);
+    editor.selectSector(sector.id, false);
+    const whenRoom = candidateAt(cornerPoint);
+    const result = {
+      firstWins: whenFirst.kind === 'solid' && whenFirst.solidId === first.id,
+      secondWins: whenSecond.kind === 'solid' && whenSecond.solidId === second.id,
+      roomWins: whenRoom.kind === 'sector',
+    };
+    for (const solid of [first, second, corner]) level.removePolyhedronById(sector.id, solid.id);
+    editor.clearSelection();
+    app.renderer.buildLevel(level);
+    return result;
+  })()`);
+  check('selected solid points win capture priority', priority.firstWins && priority.secondWins, priority);
+  check('selected room points win capture priority', priority.roomWins === true, priority);
+
+  await getValue(`(() => {
+    const app = window.__HUAREV__;
+    for (const sector of app.level.sectors) {
+      const solid = sector.polyhedra.find((item) => item.type === 'profile');
+      if (solid) app.level.removePolyhedronById(sector.id, solid.id);
+    }
+    app.renderer.buildLevel(app.level);
+    app.setMode('editor3d', { requestPointerLock: false });
+  })()`);
 
   // T -> edit the wall under the crosshair.
   await getValue(`(() => window.__HUAREV__.camera.setPose([0, 1.65, 0], Math.PI / 2, 0))()`);

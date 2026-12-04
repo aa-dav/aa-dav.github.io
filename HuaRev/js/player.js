@@ -1,4 +1,5 @@
 import { clamp, damp, pointInPolygon, vec3 } from './math.js';
+import { profileUV } from './geometry.js';
 
 const BODY_HEIGHT = 1.78;
 const EYE_HEIGHT = 1.62;
@@ -17,6 +18,33 @@ const MOUSE_SENSITIVITY = 0.0022;
 const STEP_STRIDE = 1.7;
 
 const TMP = { x: 0, z: 0 };
+
+/** Vertical span of a convex unit-square section at a given u. */
+function profileVerticalRange(points, u) {
+  let low = null;
+  let high = null;
+  const consider = (value) => {
+    low = low === null ? value : Math.min(low, value);
+    high = high === null ? value : Math.max(high, value);
+  };
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const dx = b.x - a.x;
+    if (Math.abs(dx) < 1e-9) {
+      if (u >= Math.min(a.x, b.x) - 1e-9 && u <= Math.max(a.x, b.x) + 1e-9) {
+        consider(a.y);
+        consider(b.y);
+      }
+      continue;
+    }
+    if ((a.x - u) * (b.x - u) <= 1e-9) {
+      const t = (u - a.x) / dx;
+      consider(a.y + (b.y - a.y) * t);
+    }
+  }
+  return low === null ? null : { bottom: low, top: high };
+}
 
 /**
  * First-person player for the actual game mode: feet on the floor, gravity,
@@ -266,7 +294,7 @@ export class PlayerController {
     this.feet[1] += this.velocity[1] * dt;
     const fallSpeed = Math.max(0, -this.velocity[1]);
 
-    const maxFeet = support.ceiling - BODY_HEIGHT;
+    const maxFeet = Math.max(support.floor, support.ceiling - BODY_HEIGHT);
     if (this.feet[1] + BODY_HEIGHT > support.ceiling) {
       this.feet[1] = maxFeet;
       if (this.velocity[1] > 0) this.velocity[1] = 0;
@@ -415,6 +443,33 @@ export class PlayerController {
       if (top - bottom < 1e-4) continue;
       if (!pointInPolygon(x, z, solid.polygon)) continue;
 
+      if (solid.type === 'profile') {
+        // The profile is interpolated between its two ends: both the section
+        // scale and the floor/ceiling of the cross-section change with t.
+        const local = this.profileLocal(solid, x, z);
+        if (!local) continue;
+        const range = profileVerticalRange(solid.section, local.u);
+        if (!range) continue;
+        const ends = this.level.getProfileEnds(solid, result.sector);
+        const bottom = ends.a.bottom + (ends.b.bottom - ends.a.bottom) * local.t;
+        const top = ends.a.top + (ends.b.top - ends.a.top) * local.t;
+        const height = top - bottom;
+        const topY = bottom + range.top * height;
+        const bottomY = bottom + range.bottom * height;
+        if (feetY < bottomY - 1e-4) {
+          result.ceiling = Math.min(result.ceiling, bottomY);
+          continue;
+        }
+        if (topY <= feetY + STEP_HEIGHT + 1e-4 && topY > result.floor) {
+          result.floor = topY;
+          result.slope = 0;
+          result.gradientX = 0;
+          result.gradientZ = 0;
+          result.solid = true;
+        }
+        continue;
+      }
+
       if (solid.type === 'pyramid_up') {
         // A walkable sloped top: let the normal step logic decide whether the
         // surface rises slowly enough. The side faces are not separate walls.
@@ -445,6 +500,11 @@ export class PlayerController {
       }
     }
     return result;
+  }
+
+  /** Local (u across the section, t along the profile) coordinates. */
+  profileLocal(solid, x, z) {
+    return profileUV(solid, x, z);
   }
 
   solidCrossSection(solid, bottom, top, y) {
@@ -491,9 +551,29 @@ export class PlayerController {
         if (solid.type === 'pyramid_up') continue;
         const { bottom, top } = this.level.getPolyhedronHeights(solid, sector);
         if (top - bottom < 1e-4 || top <= low || bottom >= high) continue;
-        const sampleY = solid.type === 'pyramid_up'
-          ? Math.max(bottom, low)
-          : (solid.type === 'pyramid_down' ? Math.min(top, high) : bottom);
+        if (solid.type === 'profile') {
+          const ends = this.level.getProfileEnds(solid, sector);
+          let sectionMin = Infinity;
+          let sectionMax = -Infinity;
+          for (const point of solid.section) {
+            if (point.y < sectionMin) sectionMin = point.y;
+            if (point.y > sectionMax) sectionMax = point.y;
+          }
+          const lowest = (end) => end.bottom + sectionMin * (end.top - end.bottom);
+          const highest = (end) => end.bottom + sectionMax * (end.top - end.bottom);
+          const solidBottom = Math.min(lowest(ends.a), lowest(ends.b));
+          const solidTop = Math.max(highest(ends.a), highest(ends.b));
+          if (solidTop <= low || solidBottom >= high) continue;
+          // Conservative footprint: if any part of the profile intersects the
+          // body vertically, the whole quadrilateral is impassable.
+          for (let edgeIndex = 0; edgeIndex < solid.polygon.length; edgeIndex++) {
+            const a = solid.polygon[edgeIndex];
+            const b = solid.polygon[(edgeIndex + 1) % solid.polygon.length];
+            segments.push({ x1: a.x, z1: a.z, x2: b.x, z2: b.z });
+          }
+          continue;
+        }
+        const sampleY = solid.type === 'pyramid_down' ? Math.min(top, high) : bottom;
         const section = this.solidCrossSection(solid, bottom, top, sampleY);
         for (let edgeIndex = 0; edgeIndex < section.length; edgeIndex++) {
           const a = section[edgeIndex];
