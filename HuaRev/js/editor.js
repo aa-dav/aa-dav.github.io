@@ -35,7 +35,7 @@ function isSimplePolygon(points) {
 
 export class LevelEditor {
   constructor({
-    canvas, level, camera, texturePack, panoramaPack, texturePicker,
+    canvas, level, camera, texturePack, panoramaPack, texturePicker, sounds,
     onChanged, onReset, onStatus, onBeforeExport, onMovePlayer,
   }) {
     this.canvas = canvas;
@@ -45,6 +45,7 @@ export class LevelEditor {
     this.texturePack = texturePack;
     this.panoramaPack = panoramaPack;
     this.texturePicker = texturePicker;
+    this.sounds = Array.isArray(sounds) ? sounds : [];
     this.onChanged = onChanged || (() => {});
     this.onReset = onReset || (() => {});
     this.onStatus = onStatus || (() => {});
@@ -58,6 +59,7 @@ export class LevelEditor {
     this.selectedSolidPoints = new Map();
     this.selectedSectors = new Set();
     this.selectedPolyhedra = new Set();
+    this.selectedEmitterId = null;
     this.hover = null;
     this.pan = { x: 0, z: 0 };
     this.zoom = 36;
@@ -67,6 +69,7 @@ export class LevelEditor {
     this.hasFitted = false;
     this.drag = null;
     this.bodyDrag = null;
+    this.emitterDrag = null;
     this.panDrag = null;
     this.marquee = null;
     this.draftPolygon = [];
@@ -106,6 +109,16 @@ export class LevelEditor {
       addPrism: document.getElementById('btn-add-prism'),
       addPyramidUp: document.getElementById('btn-add-pyramid-up'),
       addPyramidDown: document.getElementById('btn-add-pyramid-down'),
+      emitterTool: document.getElementById('tool-emitter'),
+      emitterInspector: document.getElementById('emitter-inspector'),
+      emitterSummary: document.getElementById('emitter-summary'),
+      emitterName: document.getElementById('emitter-name-input'),
+      emitterSound: document.getElementById('emitter-sound-input'),
+      emitterHeight: document.getElementById('emitter-height-input'),
+      emitterDistance: document.getElementById('emitter-distance-input'),
+      emitterRadius: document.getElementById('emitter-radius-input'),
+      emitterVolume: document.getElementById('emitter-volume-input'),
+      emitterDelete: document.getElementById('btn-delete-emitter'),
       summary: document.getElementById('inspector-summary'),
       coords: document.getElementById('editor-coords'),
       status: document.getElementById('editor-status'),
@@ -230,7 +243,105 @@ export class LevelEditor {
     this.selectedSolidPoints.clear();
     this.selectedSectors.clear();
     this.selectedPolyhedra.clear();
+    this.selectedEmitterId = null;
     this.selection = null;
+  }
+
+  getSelectedEmitter() {
+    if (!this.selectedEmitterId) return null;
+    return this.level.getEmitterById(this.selectedEmitterId);
+  }
+
+  selectEmitter(emitterId) {
+    const emitter = this.level.getEmitterById(emitterId);
+    if (!emitter) return;
+    this.selectedVertices.clear();
+    this.selectedSolidPoints.clear();
+    this.selectedSectors.clear();
+    this.selectedPolyhedra.clear();
+    this.selectedEmitterId = emitter.id;
+    this.selection = null;
+    this.syncSelectionSnapshot();
+    this.refreshInspector();
+    this.setStatus(`ИЗЛУЧАТЕЛЬ ВЫБРАН · ${emitter.name.toUpperCase()}`);
+  }
+
+  createEmitterAt(x, z) {
+    const sectorIndex = this.level.findSectorIndexAt(x, z);
+    if (sectorIndex < 0) {
+      this.setStatus('ИЗЛУЧАТЕЛЬ СТАВИТСЯ ВНУТРИ КОМНАТЫ');
+      return null;
+    }
+    const sector = this.level.sectors[sectorIndex];
+    const emitter = this.level.createEmitter({
+      x: snap(x),
+      z: snap(z),
+      y: clamp(sector.floorHeight + 1.6, sector.floorHeight + 0.25, sector.ceilingHeight - 0.25),
+    });
+    this.selectEmitter(emitter.id);
+    this.markEmitterModified('ИЗЛУЧАТЕЛЬ СОЗДАН', 'emitter-create');
+    this.setStatus(`ИЗЛУЧАТЕЛЬ ДОБАВЛЕН · ${emitter.name.toUpperCase()}`);
+    return emitter;
+  }
+
+  applyEmitterFields() {
+    const emitter = this.getSelectedEmitter();
+    if (!emitter) return;
+    const name = this.dom.emitterName?.value.trim();
+    if (name) emitter.name = name.slice(0, 64);
+    if (this.dom.emitterSound?.value) emitter.sound = this.dom.emitterSound.value;
+    const height = Number(this.dom.emitterHeight?.value);
+    if (Number.isFinite(height)) emitter.y = clamp(height, -200, 400);
+    const distance = Number(this.dom.emitterDistance?.value);
+    if (Number.isFinite(distance)) emitter.distance = clamp(distance, 0.1, 500);
+    const radius = Number(this.dom.emitterRadius?.value);
+    if (Number.isFinite(radius)) emitter.radius = clamp(radius, 0, emitter.distance);
+    const volume = Number(this.dom.emitterVolume?.value);
+    if (Number.isFinite(volume)) emitter.volume = clamp(volume, 0, 100);
+    this.refreshEmitterInspector();
+    this.markEmitterModified('ИЗЛУЧАТЕЛЬ ИЗМЕНЁН', 'emitter-fields');
+  }
+
+  refreshEmitterInspector() {
+    const emitter = this.getSelectedEmitter();
+    const panel = this.dom.emitterInspector;
+    if (!panel) return;
+    if (!emitter) {
+      panel.style.display = 'none';
+      return;
+    }
+    panel.style.display = 'flex';
+    if (this.dom.emitterSummary) {
+      const soundLabel = this.sounds.find((sound) => sound.id === emitter.sound)?.label
+        || emitter.sound.toUpperCase();
+      this.dom.emitterSummary.textContent = `X ${emitter.x.toFixed(2)} · Y ${emitter.y.toFixed(2)} · Z ${emitter.z.toFixed(2)} · ${soundLabel.toUpperCase()}`;
+    }
+    if (document.activeElement !== this.dom.emitterName) {
+      this.dom.emitterName.value = emitter.name;
+    }
+    if (this.dom.emitterSound) this.dom.emitterSound.value = emitter.sound;
+    if (document.activeElement !== this.dom.emitterHeight) {
+      this.dom.emitterHeight.value = String(Math.round(emitter.y * 100) / 100);
+    }
+    if (document.activeElement !== this.dom.emitterDistance) {
+      this.dom.emitterDistance.value = String(Math.round(emitter.distance * 100) / 100);
+    }
+    if (document.activeElement !== this.dom.emitterRadius) {
+      this.dom.emitterRadius.value = String(Math.round(emitter.radius * 100) / 100);
+    }
+    if (document.activeElement !== this.dom.emitterVolume) {
+      this.dom.emitterVolume.value = String(Math.round(emitter.volume));
+    }
+  }
+
+  deleteSelectedEmitter() {
+    const emitter = this.getSelectedEmitter();
+    if (!emitter) return;
+    this.level.removeEmitterById(emitter.id);
+    this.selectedEmitterId = null;
+    this.refreshInspector();
+    this.markEmitterModified('ИЗЛУЧАТЕЛЬ УДАЛЁН', 'emitter-delete');
+    this.setStatus('ИЗЛУЧАТЕЛЬ УДАЛЁН');
   }
 
   selectSector(sectorId, additive = false) {
@@ -239,6 +350,7 @@ export class LevelEditor {
       this.selectedSolidPoints.clear();
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
+      this.selectedEmitterId = null;
     }
     this.selectedPolyhedra.clear();
     this.selectedSolidPoints.clear();
@@ -270,6 +382,7 @@ export class LevelEditor {
       this.selectedSolidPoints.clear();
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
+      this.selectedEmitterId = null;
     }
     this.selectedSolidPoints.set(this.solidPointKey(point), point);
     this.syncSelectionSnapshot();
@@ -282,6 +395,7 @@ export class LevelEditor {
       this.selectedSolidPoints.clear();
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
+      this.selectedEmitterId = null;
     }
     if (sectorEntries.length > 0 || solidEntries.length > 0) this.selectedSectors.clear();
     for (const entry of sectorEntries) {
@@ -312,6 +426,7 @@ export class LevelEditor {
       this.selectedVertices.clear();
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
+      this.selectedEmitterId = null;
     }
     this.selectedPolyhedra.add(this.polyhedronKey(sectorId, polyhedronId));
     this.selectedSolidPoints.clear();
@@ -324,6 +439,7 @@ export class LevelEditor {
     this.selectedSectors.clear();
     this.selectedPolyhedra.clear();
     this.selectedSolidPoints.clear();
+    this.selectedEmitterId = null;
     if (this.selectedVertices.has(key)) {
       this.selectedVertices.delete(key);
     } else {
@@ -339,6 +455,7 @@ export class LevelEditor {
       this.selectedSolidPoints.clear();
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
+      this.selectedEmitterId = null;
     }
     if (entries.length > 0) this.selectedSectors.clear();
     for (const entry of entries) {
@@ -510,6 +627,35 @@ export class LevelEditor {
         },
       });
     });
+
+    this.dom.emitterTool?.addEventListener('click', () => this.setTool('emitter'));
+    this.populateEmitterSounds();
+    for (const input of [
+      this.dom.emitterName,
+      this.dom.emitterHeight,
+      this.dom.emitterDistance,
+      this.dom.emitterRadius,
+      this.dom.emitterVolume,
+    ]) {
+      input?.addEventListener('change', () => this.applyEmitterFields());
+    }
+    this.dom.emitterSound?.addEventListener('change', () => this.applyEmitterFields());
+    this.dom.emitterDelete?.addEventListener('click', () => this.deleteSelectedEmitter());
+  }
+
+  populateEmitterSounds() {
+    const select = this.dom.emitterSound;
+    if (!select) return;
+    const list = this.sounds.length > 0
+      ? this.sounds
+      : [{ id: 'wind', label: 'Завывающий ветер' }];
+    select.replaceChildren();
+    for (const sound of list) {
+      const option = document.createElement('option');
+      option.value = sound.id;
+      option.textContent = sound.label || sound.id;
+      select.append(option);
+    }
   }
 
   getSurfaceTextures(surface, sectors) {
@@ -1116,6 +1262,12 @@ export class LevelEditor {
 
       if (event.button !== 0) return;
 
+      if (this.tool === 'emitter') {
+        const world = this.screenToWorld(point.x, point.y);
+        this.createEmitterAt(world.x, world.z);
+        return;
+      }
+
       if (this.tool === 'solid') {
         const firstScreen = this.draftSolid.length >= 3
           ? this.worldToScreen(this.draftSolid[0].x, this.draftSolid[0].z)
@@ -1186,10 +1338,36 @@ export class LevelEditor {
         return;
       }
 
-      const polyHit = this.findPolyhedronAt(point.x, point.y);
-      if (polyHit) {
-        this.selectPolyhedron(polyHit.sectorId, polyHit.solid.id, event.shiftKey);
-        this.setStatus(`ВЫБРАНО ТЕЛО · ${polyHit.solid.name}`);
+      const emitter = this.findEmitterAt(point.x, point.y);
+      if (emitter) {
+        this.selectEmitter(emitter.id);
+        const world = this.screenToWorld(point.x, point.y);
+        this.emitterDrag = {
+          id: emitter.id,
+          startWorldX: world.x,
+          startWorldZ: world.z,
+          x: emitter.x,
+          z: emitter.z,
+          historyGroup: `emitter-drag:${emitter.id}`,
+        };
+        canvas.setPointerCapture(event.pointerId);
+        canvas.style.cursor = 'move';
+        this.setStatus(`ПЕРЕТАСКИВАНИЕ ИЗЛУЧАТЕЛЯ · ${emitter.name.toUpperCase()}`);
+        return;
+      }
+
+      const stack = this.findSelectionStackAt(point.x, point.y);
+      if (stack.solids.length > 0) {
+        const target = event.shiftKey
+          ? this.polyhedronTarget(stack.solids[0])
+          : this.nextSelectionTarget(stack);
+        if (target?.kind === 'poly') {
+          this.selectPolyhedron(target.sectorId, target.solid.id, event.shiftKey);
+          this.setStatus(`ВЫБРАНО ТЕЛО · ${target.solid.name}`);
+        } else if (target?.kind === 'sector') {
+          this.selectSector(target.sector.id, false);
+          this.setStatus(`СЕКТОР ВЫБРАН · ${target.sector.name || target.sector.id}`);
+        }
         return;
       }
 
@@ -1214,6 +1392,18 @@ export class LevelEditor {
       if (this.panDrag) {
         this.pan.x = this.panDrag.panX - (point.x - this.panDrag.x) / this.zoom;
         this.pan.z = this.panDrag.panZ - (point.y - this.panDrag.y) / this.zoom;
+        return;
+      }
+
+      if (this.emitterDrag) {
+        const emitter = this.level.getEmitterById(this.emitterDrag.id);
+        if (emitter) {
+          const world = this.screenToWorld(point.x, point.y);
+          const step = event.altKey ? SNAP_STEP / 8 : SNAP_STEP;
+          emitter.x = snap(this.emitterDrag.x + world.x - this.emitterDrag.startWorldX, step);
+          emitter.z = snap(this.emitterDrag.z + world.z - this.emitterDrag.startWorldZ, step);
+          this.refreshEmitterInspector();
+        }
         return;
       }
 
@@ -1303,7 +1493,9 @@ export class LevelEditor {
       this.hover = this.findHover(point.x, point.y);
       this.canvas.style.cursor = this.hover?.kind === 'point'
         ? 'move'
-        : (this.hover?.kind === 'poly' ? 'pointer' : 'crosshair');
+        : (this.findEmitterAt(point.x, point.y)
+          ? 'pointer'
+          : (this.hover?.kind === 'poly' ? 'pointer' : 'crosshair'));
     });
 
     const endPointer = (event) => {
@@ -1311,6 +1503,13 @@ export class LevelEditor {
       if (this.panDrag) {
         this.panDrag = null;
         this.canvas.style.cursor = 'crosshair';
+        return;
+      }
+      if (this.emitterDrag) {
+        const historyGroup = this.emitterDrag.historyGroup;
+        this.emitterDrag = null;
+        this.canvas.style.cursor = 'crosshair';
+        this.markEmitterModified('ИЗЛУЧАТЕЛЬ ПЕРЕМЕЩЁН', historyGroup);
         return;
       }
       if (this.bodyDrag) {
@@ -1363,6 +1562,7 @@ export class LevelEditor {
     canvas.addEventListener('pointercancel', () => {
       this.panDrag = null;
       this.bodyDrag = null;
+      this.emitterDrag = null;
       this.drag = null;
       this.marquee = null;
       this.canvas.style.cursor = 'crosshair';
@@ -1661,6 +1861,7 @@ export class LevelEditor {
     this.tool = tool;
     this.dom.selectTool.classList.toggle('is-active', tool === 'select');
     this.dom.polygonTool.classList.toggle('is-active', tool === 'polygon');
+    this.dom.emitterTool?.classList.toggle('is-active', tool === 'emitter');
     this.dom.addPrism?.classList.remove('is-active');
     this.dom.addPyramidUp?.classList.remove('is-active');
     this.dom.addPyramidDown?.classList.remove('is-active');
@@ -1670,9 +1871,12 @@ export class LevelEditor {
     this.solidOwnerSectorId = null;
     this.marquee = null;
     this.drag = null;
+    this.emitterDrag = null;
     this.setStatus(tool === 'polygon'
       ? 'КЛИКАМИ ЗАДАЙТЕ ВЕРШИНЫ · ENTER — ЗАВЕРШИТЬ'
-      : 'ВЫБОР И ПЕРЕТАСКИВАНИЕ УЗЛОВ');
+      : tool === 'emitter'
+        ? 'КЛИКНИТЕ В КОМНАТЕ, ЧТОБЫ ПОСТАВИТЬ ИЗЛУЧАТЕЛЬ ЗВУКА'
+        : 'ВЫБОР И ПЕРЕТАСКИВАНИЕ УЗЛОВ');
   }
 
   handleKeyDown(event) {
@@ -1699,6 +1903,9 @@ export class LevelEditor {
       event.preventDefault();
     } else if (event.code === 'KeyR') {
       this.setTool('polygon');
+      event.preventDefault();
+    } else if (event.code === 'KeyL') {
+      this.setTool('emitter');
       event.preventDefault();
     } else if (event.code === 'Insert') {
       this.insertPointAtMouse(event.altKey ? SNAP_STEP / 8 : SNAP_STEP);
@@ -1829,6 +2036,10 @@ export class LevelEditor {
   }
 
   deleteSelected() {
+    if (this.getSelectedEmitter()) {
+      this.deleteSelectedEmitter();
+      return;
+    }
     // A selected point always takes priority over its room or polyhedron.
     if (this.selectedVertices.size > 0 || this.selectedSolidPoints.size > 0) {
       this.deleteSelectedPoints();
@@ -1897,6 +2108,14 @@ export class LevelEditor {
   }
 
   refreshInspector(updateFields = true) {
+    if (this.getSelectedEmitter()) {
+      this.dom.empty.style.display = 'none';
+      this.dom.fields.style.display = 'none';
+      if (this.dom.solidInspector) this.dom.solidInspector.style.display = 'none';
+      this.refreshEmitterInspector();
+      return;
+    }
+    this.refreshEmitterInspector();
     const sectors = this.getAffectedSectors();
     if (sectors.length === 0) {
       this.dom.empty.style.display = '';
@@ -1942,6 +2161,18 @@ export class LevelEditor {
       topology: true,
       structure: true,
       reason: 'edit',
+      historyGroup: historyGroup || message,
+    });
+    this.setStatus(message, true);
+  }
+
+  /** Emitters do not change sector geometry, so the renderer is not rebuilt. */
+  markEmitterModified(message, historyGroup = null) {
+    this._dirty = true;
+    this.onChanged({
+      topology: false,
+      structure: false,
+      reason: 'emitter',
       historyGroup: historyGroup || message,
     });
     this.setStatus(message, true);
@@ -2041,6 +2272,21 @@ export class LevelEditor {
           };
           bestDistance = Math.min(NODE_HIT_RADIUS, distance);
         }
+      }
+    }
+    return best;
+  }
+
+  /** Emitters are small squares on the plan; the click radius stays constant in px. */
+  findEmitterAt(screenX, screenY, radius = 11) {
+    let best = null;
+    let bestDistance = radius;
+    for (const emitter of this.level.emitters) {
+      const screen = this.worldToScreen(emitter.x, emitter.z);
+      const distance = Math.hypot(screen.x - screenX, screen.y - screenY);
+      if (distance < bestDistance) {
+        best = emitter;
+        bestDistance = distance;
       }
     }
     return best;
@@ -2150,13 +2396,12 @@ export class LevelEditor {
     this.refreshInspector();
   }
 
-  findPolyhedronAt(screenX, screenY) {
+  collectPolyhedronHitsAt(screenX, screenY) {
     const world = this.screenToWorld(screenX, screenY);
-    let fallback = null;
+    const hits = [];
     const thresholdSq = 7 * 7;
     for (const sector of this.level.sectors) {
       for (const solid of sector.polyhedra || []) {
-        const selected = this.selectedPolyhedra.has(this.polyhedronKey(sector.id, solid.id));
         let hit = pointInPolygon(world.x, world.z, solid.polygon);
         if (!hit) {
           for (let edgeIndex = 0; edgeIndex < solid.polygon.length; edgeIndex++) {
@@ -2170,13 +2415,64 @@ export class LevelEditor {
             }
           }
         }
-        if (!hit) continue;
-        const result = { sectorId: sector.id, solid };
-        if (selected) return result;
-        if (!fallback) fallback = result;
+        if (hit) hits.push({ sectorId: sector.id, solid });
       }
     }
-    return fallback;
+    // Polyhedra are drawn in collection order, so the last hit is the one
+    // visually on top. The stack is ordered topmost first to match clicks.
+    return hits.reverse();
+  }
+
+  findPolyhedronAt(screenX, screenY) {
+    return this.collectPolyhedronHitsAt(screenX, screenY)[0] || null;
+  }
+
+  polyhedronTarget(hit) {
+    return {
+      kind: 'poly',
+      key: `poly:${this.polyhedronKey(hit.sectorId, hit.solid.id)}`,
+      sectorId: hit.sectorId,
+      solid: hit.solid,
+    };
+  }
+
+  sectorTarget(sector) {
+    return { kind: 'sector', key: `sector:${sector.id}`, sector };
+  }
+
+  findSelectionStackAt(screenX, screenY) {
+    const solids = this.collectPolyhedronHitsAt(screenX, screenY);
+    let sector = null;
+    if (solids.length > 0) {
+      sector = this.level.getSectorById(solids[0].sectorId);
+    } else {
+      const world = this.screenToWorld(screenX, screenY);
+      const sectorIndex = this.level.findSectorIndexAt(world.x, world.z);
+      if (sectorIndex >= 0) sector = this.level.sectors[sectorIndex];
+    }
+    return { solids, sector };
+  }
+
+  currentSelectionTargetKey() {
+    if (this.selectedVertices.size > 0 || this.selectedSolidPoints.size > 0) return null;
+    if (this.selectedPolyhedra.size === 1 && this.selectedSectors.size === 0) {
+      return `poly:${[...this.selectedPolyhedra][0]}`;
+    }
+    if (this.selectedSectors.size === 1 && this.selectedPolyhedra.size === 0) {
+      return `sector:${[...this.selectedSectors][0]}`;
+    }
+    return null;
+  }
+
+  nextSelectionTarget(stack) {
+    const targets = stack.solids.map((hit) => this.polyhedronTarget(hit));
+    if (stack.sector) targets.push(this.sectorTarget(stack.sector));
+    if (targets.length === 0) return null;
+    const currentKey = this.currentSelectionTargetKey();
+    const index = currentKey
+      ? targets.findIndex((target) => target.key === currentKey)
+      : -1;
+    return targets[(index + 1) % targets.length];
   }
 
   findSolidEdgeAt(screenX, screenY, threshold = 8) {
@@ -2361,6 +2657,7 @@ export class LevelEditor {
     }
 
     this.drawPolyhedra(ctx);
+    this.drawEmitters(ctx);
     this.drawNodes(ctx, selectedIds);
     this.drawSectorLabels(ctx);
     this.drawPlayerMarker(ctx);
@@ -2649,6 +2946,43 @@ export class LevelEditor {
         ctx.beginPath();
         ctx.arc(mx, my, internal ? 2.4 : 2, 0, Math.PI * 2);
         ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  drawEmitters(ctx) {
+    if (!this.level.emitters.length) return;
+    ctx.save();
+    ctx.font = '9px "Cascadia Mono", Consolas, monospace';
+    ctx.textBaseline = 'middle';
+    for (const emitter of this.level.emitters) {
+      const screen = this.worldToScreen(emitter.x, emitter.z);
+      if (screen.x < -30 || screen.x > this.width + 30
+        || screen.y < -30 || screen.y > this.height + 30) continue;
+      const selected = emitter.id === this.selectedEmitterId;
+      const size = selected ? 16 : 12;
+      ctx.save();
+      if (selected) {
+        ctx.shadowColor = 'rgba(190, 140, 255, 0.9)';
+        ctx.shadowBlur = 12;
+      }
+      ctx.fillStyle = selected ? 'rgba(214, 180, 255, 0.95)' : 'rgba(166, 118, 255, 0.85)';
+      ctx.strokeStyle = selected ? '#f2e6ff' : '#b78cff';
+      ctx.lineWidth = selected ? 2 : 1.2;
+      ctx.fillRect(screen.x - size / 2, screen.y - size / 2, size, size);
+      ctx.strokeRect(screen.x - size / 2, screen.y - size / 2, size, size);
+      ctx.fillStyle = '#2a1240';
+      ctx.fillRect(screen.x - 1.5, screen.y - 1.5, 3, 3);
+      ctx.restore();
+
+      if (selected) {
+        ctx.fillStyle = '#e0ccff';
+        ctx.fillText(
+          `${emitter.name} · Y ${emitter.y.toFixed(2)} · ${Math.round(emitter.volume)}% · ${emitter.distance.toFixed(1)} м`,
+          screen.x + size / 2 + 6,
+          screen.y - 12,
+        );
       }
     }
     ctx.restore();

@@ -1,0 +1,57 @@
+{
+  "format": "huarev-sound-pack",
+  "version": 1,
+  "sampleRate": 44100,
+  "generatedBy": "tools/generate-sounds.mjs",
+  "sounds": [
+    {
+      "id": "footstep_solid",
+      "file": "footstep_solid.wav",
+      "label": "Шаг по твёрдой поверхности",
+      "loop": false,
+      "gain": 0.9
+    },
+    {
+      "id": "footstep_water",
+      "file": "footstep_water.wav",
+      "label": "Шаг по воде",
+      "loop": false,
+      "gain": 0.9
+    },
+    {
+      "id": "jump",
+      "file": "jump.wav",
+      "label": "Начало прыжка",
+      "loop": false,
+      "gain": 0.85
+    },
+    {
+      "id": "jump_water",
+      "file": "jump_water.wav",
+      "label": "Начало прыжка из воды",
+      "loop": false,
+      "gain": 0.9
+    },
+    {
+      "id": "land",
+      "file": "land.wav",
+      "label": "Приземление на твёрдую поверхность",
+      "loop": false,
+      "gain": 0.95
+    },
+    {
+      "id": "land_water",
+      "file": "land_water.wav",
+      "label": "Приземление в воду",
+      "loop": false,
+      "gain": 0.95
+    },
+    {
+      "id": "wind",
+      "file": "wind.wav",
+      "label": "Завывающий ветер",
+      "loop": true,
+      "gain": 0.8
+    }
+  ]
+}

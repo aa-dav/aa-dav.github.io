@@ -392,6 +392,260 @@ body.is-editor3d:not(.is-texture-editing) #target-info {
 }
 
 /* ------------------------------------------------------------------ */
+/* Level menu                                                          */
+/* ------------------------------------------------------------------ */
+
+.level-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(58, 72, 48, 0.34), transparent 62%),
+    rgba(3, 5, 4, 0.93);
+  backdrop-filter: blur(3px);
+  pointer-events: auto;
+}
+
+body.is-menu .level-menu {
+  display: flex;
+}
+
+.level-menu-panel {
+  width: min(720px, 100%);
+  max-height: min(760px, calc(100vh - 48px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-hot);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6);
+}
+
+.level-menu-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.level-menu-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.level-menu-logo {
+  color: var(--amber-hot);
+  font-size: clamp(22px, 4vw, 34px);
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  line-height: 1;
+  text-shadow: 0 0 26px rgba(232, 180, 91, 0.28);
+}
+
+.level-menu-build {
+  color: var(--dim);
+  font-size: 8px;
+  letter-spacing: 0.16em;
+}
+
+.level-menu-heading {
+  text-align: right;
+}
+
+.level-menu-heading h1 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.18em;
+}
+
+.level-menu-heading p {
+  margin: 5px 0 0;
+  color: var(--dim);
+  font-size: 8px;
+  letter-spacing: 0.16em;
+}
+
+.level-menu-toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.level-menu-search {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.level-menu-search span {
+  color: var(--dim);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+}
+
+.level-menu-search input {
+  width: 100%;
+  padding: 9px 10px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  background: rgba(4, 6, 5, 0.82);
+  border: 1px solid var(--line);
+  outline: none;
+}
+
+.level-menu-search input:focus {
+  border-color: var(--amber);
+  box-shadow: 0 0 0 1px rgba(232, 180, 91, 0.22);
+}
+
+.level-menu-count {
+  flex: 0 0 auto;
+  min-width: 42px;
+  padding: 9px 10px;
+  color: var(--amber-hot);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-align: center;
+  border: 1px solid var(--line);
+  background: rgba(4, 6, 5, 0.55);
+}
+
+.level-menu-list {
+  flex: 1 1 auto;
+  min-height: 120px;
+  position: relative;
+  display: block;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 6px 0 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(232, 180, 91, 0.55) rgba(233, 225, 207, 0.08);
+}
+
+.level-menu-virtual {
+  position: relative;
+  width: 100%;
+}
+
+.level-menu-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.level-menu-list::-webkit-scrollbar-track {
+  background: rgba(233, 225, 207, 0.06);
+}
+
+.level-menu-list::-webkit-scrollbar-thumb {
+  background: rgba(232, 180, 91, 0.5);
+  border: 1px solid rgba(232, 180, 91, 0.2);
+}
+
+.level-menu-item {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  padding: 0 12px;
+  text-align: left;
+  background: rgba(4, 6, 5, 0.72);
+  border: 1px solid var(--line);
+}
+
+.level-menu-item:hover,
+.level-menu-item:focus-visible {
+  background: rgba(31, 29, 22, 0.9);
+  border-color: var(--line-hot);
+  outline: none;
+}
+
+.level-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--amber);
+}
+
+.level-menu-item-title {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  letter-spacing: 0.09em;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.level-menu-item-meta {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--dim);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.level-menu-empty {
+  padding: 32px 18px;
+  color: var(--dim);
+  font-size: 10px;
+  line-height: 1.7;
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: pre-line;
+}
+
+.level-menu-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 16px;
+}
+
+.level-menu-note {
+  color: var(--dim);
+  font-size: 9px;
+  line-height: 1.5;
+  letter-spacing: 0.05em;
+}
+
+.level-menu-note.is-error {
+  color: #ff8d77;
+}
+
+.level-menu-footer button {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  font-size: 9px;
+}
+
+.level-menu.is-loading .level-menu-list,
+.level-menu.is-loading .level-menu-search input {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ */
 /* Boot                                                                */
 /* ------------------------------------------------------------------ */
 
@@ -693,6 +947,33 @@ button.is-active {
   font-size: 9px;
   font-weight: 500;
   letter-spacing: 0.16em;
+}
+
+#tool-emitter.is-active {
+  color: #e4d2ff;
+  border-color: #9a6cff;
+  background: rgba(112, 68, 190, 0.32);
+}
+
+.emitter-inspector {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line-hot);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.emitter-inspector h3 {
+  margin: 0;
+  color: #cba8ff;
+  font-size: 9px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+}
+
+.emitter-inspector .tool-row button {
+  padding: 7px 5px;
 }
 
 .solid-inspector .field {
@@ -1101,6 +1382,34 @@ body.is-texture-picker .texture-picker {
     bottom: 10px;
     max-width: calc(100vw - 20px);
     font-size: 8px;
+  }
+
+  .level-menu {
+    padding: 10px;
+  }
+
+  .level-menu-panel {
+    max-height: calc(100vh - 20px);
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .level-menu-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .level-menu-heading {
+    text-align: left;
+  }
+
+  .level-menu-toolbar {
+    align-items: stretch;
+  }
+
+  .level-menu-item {
+    padding: 0 10px;
   }
 
   .texture-picker-dialog {

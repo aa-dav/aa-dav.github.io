@@ -88,6 +88,66 @@ export function isConvexPolygon(points, epsilon = 1e-6) {
   return sign !== 0;
 }
 
+const EMITTER_DEFAULTS = {
+  sound: 'wind',
+  distance: 24,
+  radius: 4,
+  volume: 100,
+  height: 1.6,
+};
+
+/**
+ * A sound emitter is a point in 3D space with an audible falloff:
+ * `distance` is the outer threshold (gain 0), `radius` the inner one (gain
+ * `volume` %), and `volume` the maximum gain in percent. `y` is the centre of
+ * the cube shown by the 3D editor.
+ */
+export function normalizeEmitter(raw, index = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const x = Number(raw.x);
+  const z = Number(raw.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const y = Number(raw.y);
+  const distance = Number.isFinite(Number(raw.distance))
+    ? Math.max(0.1, Number(raw.distance))
+    : EMITTER_DEFAULTS.distance;
+  const radius = Math.min(
+    Number.isFinite(Number(raw.radius)) ? Math.max(0, Number(raw.radius)) : EMITTER_DEFAULTS.radius,
+    distance,
+  );
+  const volume = Number.isFinite(Number(raw.volume))
+    ? clamp(Number(raw.volume), 0, 100)
+    : EMITTER_DEFAULTS.volume;
+  const sound = typeof raw.sound === 'string' && raw.sound.trim()
+    ? raw.sound.trim()
+    : EMITTER_DEFAULTS.sound;
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `emitter-${index + 1}`,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `Излучатель ${index + 1}`,
+    x,
+    y: Number.isFinite(y) ? y : EMITTER_DEFAULTS.height,
+    z,
+    sound,
+    distance,
+    radius,
+    volume,
+  };
+}
+
+function normalizeEmitters(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const usedIds = new Set();
+  const emitters = [];
+  rawList.forEach((raw, index) => {
+    const emitter = normalizeEmitter(raw, index);
+    if (!emitter) return;
+    while (usedIds.has(emitter.id)) emitter.id = `${emitter.id}-${index + 1}`;
+    usedIds.add(emitter.id);
+    emitters.push(emitter);
+  });
+  return emitters;
+}
+
 export function normalizePolyhedron(raw, sector, index = 0) {
   if (!raw || typeof raw !== 'object') return null;
   const polygon = cleanPolygon(raw.polygon);
@@ -224,6 +284,7 @@ export class Level {
       yaw: Number.isFinite(data.player?.yaw) ? Number(data.player.yaw) : 0,
       pitch: Number.isFinite(data.player?.pitch) ? Number(data.player.pitch) : 0,
     };
+    this.emitters = normalizeEmitters(data.emitters);
 
     this.sectors = [];
     const usedIds = new Set();
@@ -720,6 +781,47 @@ export class Level {
     return sector.polyhedra.length !== before;
   }
 
+  getEmitterById(id) {
+    return this.emitters.find((emitter) => emitter.id === id) || null;
+  }
+
+  nextEmitterId() {
+    const used = new Set(this.emitters.map((emitter) => emitter.id));
+    let index = this.emitters.length + 1;
+    let id = `emitter-${index}`;
+    while (used.has(id)) {
+      index += 1;
+      id = `emitter-${index}`;
+    }
+    return id;
+  }
+
+  createEmitter(options = {}) {
+    const usedNames = new Set(this.emitters.map((emitter) => emitter.name));
+    let nameIndex = this.emitters.length + 1;
+    let name = `Излучатель ${nameIndex}`;
+    while (usedNames.has(name)) {
+      nameIndex += 1;
+      name = `Излучатель ${nameIndex}`;
+    }
+    const emitter = normalizeEmitter({
+      ...EMITTER_DEFAULTS,
+      ...options,
+      id: this.nextEmitterId(),
+      name: options.name || name,
+    }, this.emitters.length);
+    if (!emitter) throw new Error('Излучателю нужны координаты X и Z.');
+    this.emitters.push(emitter);
+    return emitter;
+  }
+
+  removeEmitterById(id) {
+    const index = this.emitters.findIndex((emitter) => emitter.id === id);
+    if (index < 0) return false;
+    this.emitters.splice(index, 1);
+    return true;
+  }
+
   removeSectorById(id) {
     return this.removeSectorsByIds([id]);
   }
@@ -962,6 +1064,17 @@ export class Level {
         ...this.player,
         sector: playerSectorExists ? this.player.sector : this.sectors[0]?.id || null,
       },
+      emitters: this.emitters.map((emitter) => ({
+        id: emitter.id,
+        name: emitter.name,
+        x: Math.round(emitter.x * 1000) / 1000,
+        y: Math.round(emitter.y * 1000) / 1000,
+        z: Math.round(emitter.z * 1000) / 1000,
+        sound: emitter.sound,
+        distance: Math.round(emitter.distance * 1000) / 1000,
+        radius: Math.round(emitter.radius * 1000) / 1000,
+        volume: emitter.volume,
+      })),
     };
   }
 }
@@ -986,6 +1099,18 @@ export function validateLevelData(data) {
         )))) {
           return `Сектор ${sector.id || '?'}: многогранник ${solid.id || '?'} должен быть выпуклым.`;
         }
+      }
+    }
+  }
+  if (data.emitters !== undefined) {
+    if (!Array.isArray(data.emitters)) return 'Поле emitters должно быть массивом.';
+    for (const emitter of data.emitters) {
+      if (!emitter || typeof emitter !== 'object') return 'Излучатель звука должен быть объектом.';
+      if (!Number.isFinite(Number(emitter.x)) || !Number.isFinite(Number(emitter.z))) {
+        return `Излучатель ${emitter.id || '?'}: нужны числовые координаты x и z.`;
+      }
+      if (emitter.sound !== undefined && typeof emitter.sound !== 'string') {
+        return `Излучатель ${emitter.id || '?'}: поле sound должно быть строкой.`;
       }
     }
   }

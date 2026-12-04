@@ -62,6 +62,9 @@
           <button id="tool-polygon" type="button" data-tool="polygon">КОМНАТА <kbd>R</kbd></button>
         </div>
         <div class="tool-row">
+          <button id="tool-emitter" type="button" data-tool="emitter">ИЗЛУЧАТЕЛЬ ЗВУКА <kbd>L</kbd></button>
+        </div>
+        <div class="tool-row">
           <button id="btn-delete-sector" class="danger" type="button">УДАЛИТЬ <kbd>DEL</kbd></button>
         </div>
         <div class="tool-row">
@@ -78,6 +81,7 @@
           <b>СОЗДАТЬ ТЕЛО</b> — кнопка, затем клики контура<br>
           <b>CTRL+C / CTRL+V</b> — копировать/вставить · <b>P</b> — игрок под курсор<br>
           <b>G</b> — группа комнат · <b style="color:#e8c65a">жёлтые грани</b> — внутри группы<br>
+          <b>L</b> — излучатель звука (лиловый) · <b>PGUP/PGDN</b> — высота в 3D<br>
           <b>NUM ENTER</b> — назад в 3D
         </div>
       </section>
@@ -187,6 +191,37 @@
             <button id="sector-panorama-input" class="texture-choice" type="button"></button>
           </div>
 </div>
+        <div id="emitter-inspector" class="emitter-inspector" style="display:none">
+          <h3>ИЗЛУЧАТЕЛЬ ЗВУКА</h3>
+          <div id="emitter-summary" class="inspector-summary"></div>
+          <div class="field full">
+            <label for="emitter-name-input">Название</label>
+            <input id="emitter-name-input" type="text" maxlength="64" spellcheck="false">
+          </div>
+          <div class="field full">
+            <label for="emitter-sound-input">Звук</label>
+            <select id="emitter-sound-input"></select>
+          </div>
+          <div class="field">
+            <label for="emitter-height-input">Высота, м</label>
+            <input id="emitter-height-input" type="number" step="0.25" value="1.6">
+          </div>
+          <div class="field">
+            <label for="emitter-distance-input">Слышим с, м</label>
+            <input id="emitter-distance-input" type="number" min="0.1" step="0.5" value="24">
+          </div>
+          <div class="field">
+            <label for="emitter-radius-input">Максимум до, м</label>
+            <input id="emitter-radius-input" type="number" min="0" step="0.5" value="4">
+          </div>
+          <div class="field">
+            <label for="emitter-volume-input">Громкость, %</label>
+            <input id="emitter-volume-input" type="number" min="0" max="100" step="1" value="100">
+          </div>
+          <div class="tool-row">
+            <button id="btn-delete-emitter" class="danger" type="button">УДАЛИТЬ ИЗЛУЧАТЕЛЬ</button>
+          </div>
+        </div>
         <div class="inspector-actions">
           <button id="btn-export-level" type="button">ЭКСПОРТ JSON</button>
           <button id="btn-reset-level" type="button">СБРОС</button>
@@ -260,6 +295,33 @@
     </div>
 
     <div id="toast" role="status" aria-live="polite"></div>
+
+    <div id="level-menu" class="level-menu" aria-hidden="true">
+      <section class="level-menu-panel" role="dialog" aria-modal="true" aria-labelledby="level-menu-title">
+        <header class="level-menu-head">
+          <div class="level-menu-brand">
+            <span class="level-menu-logo">HUAREV</span>
+            <span class="level-menu-build">SECTOR ENGINE / v0.2</span>
+          </div>
+          <div class="level-menu-heading">
+            <h1 id="level-menu-title">ВЫБОР УРОВНЯ</h1>
+            <p>ГЛАВНОЕ МЕНЮ</p>
+          </div>
+        </header>
+        <div class="level-menu-toolbar">
+          <label class="level-menu-search" for="level-menu-search">
+            <span>ПОИСК</span>
+            <input id="level-menu-search" type="search" placeholder="Название уровня..." autocomplete="off" spellcheck="false">
+          </label>
+          <span id="level-menu-count" class="level-menu-count">0</span>
+        </div>
+        <div id="level-menu-list" class="level-menu-list" role="list" aria-label="Список уровней"></div>
+        <div class="level-menu-footer">
+          <span id="level-menu-note" class="level-menu-note" role="status" aria-live="polite"></span>
+          <button id="level-menu-retry" type="button" hidden>ОБНОВИТЬ СПИСОК</button>
+        </div>
+      </section>
+    </div>
 
     <div id="boot">
       <div class="boot-logo">HUAREV</div>

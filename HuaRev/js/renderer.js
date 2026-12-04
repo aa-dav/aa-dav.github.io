@@ -136,8 +136,55 @@ void main() {
 }
 `;
 
-function compileShader(gl, type, source) {
-  const shader = gl.createShader(type);
+// Editor-only gizmo for sound emitters: a small lit cube. Game mode never
+// enables this pass, so the emitter stays invisible while playing.
+const EMITTER_VERTEX_SHADER = `#version 300 es
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec3 a_normal;
+uniform mat4 u_view_proj;
+uniform vec3 u_offset;
+uniform float u_scale;
+out vec3 v_normal;
+void main() {
+  v_normal = a_normal;
+  gl_Position = u_view_proj * vec4(a_position * u_scale + u_offset, 1.0);
+}
+`;
+
+const EMITTER_FRAGMENT_SHADER = `#version 300 es
+precision highp float;
+uniform vec3 u_color;
+in vec3 v_normal;
+out vec4 out_color;
+void main() {
+  vec3 n = normalize(v_normal);
+  vec3 light_dir = normalize(vec3(-0.42, 0.82, 0.39));
+  float diffuse = max(dot(n, light_dir), 0.0);
+  float rim = 0.62 + 0.38 * diffuse;
+  out_color = vec4(u_color * rim, 1.0);
+}
+`;
+
+function buildEmitterCube() {
+  const faces = [
+    { normal: [0, 0, 1], corners: [[-0.5, -0.5, 0.5], [0.5, -0.5, 0.5], [0.5, 0.5, 0.5], [-0.5, 0.5, 0.5]] },
+    { normal: [0, 0, -1], corners: [[0.5, -0.5, -0.5], [-0.5, -0.5, -0.5], [-0.5, 0.5, -0.5], [0.5, 0.5, -0.5]] },
+    { normal: [1, 0, 0], corners: [[0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5]] },
+    { normal: [-1, 0, 0], corners: [[-0.5, -0.5, -0.5], [-0.5, -0.5, 0.5], [-0.5, 0.5, 0.5], [-0.5, 0.5, -0.5]] },
+    { normal: [0, 1, 0], corners: [[-0.5, 0.5, 0.5], [0.5, 0.5, 0.5], [0.5, 0.5, -0.5], [-0.5, 0.5, -0.5]] },
+    { normal: [0, -1, 0], corners: [[-0.5, -0.5, -0.5], [0.5, -0.5, -0.5], [0.5, -0.5, 0.5], [-0.5, -0.5, 0.5]] },
+  ];
+  const order = [0, 1, 2, 0, 2, 3];
+  const data = [];
+  for (const face of faces) {
+    for (const index of order) {
+      data.push(...face.corners[index], ...face.normal);
+    }
+  }
+  return new Float32Array(data);
+}
+
+function compileShader(gl, type, source) {  const shader = gl.createShader(type);
   if (!shader) throw new Error('WebGL2: не удалось создать шейдер.');
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
@@ -194,6 +241,7 @@ export class Renderer {
     this.mainProgram = createProgram(gl, MAIN_VERTEX_SHADER, MAIN_FRAGMENT_SHADER);
     this.portalProgram = createProgram(gl, PORTAL_VERTEX_SHADER, PORTAL_FRAGMENT_SHADER);
     this.panoramaProgram = createProgram(gl, PANORAMA_VERTEX_SHADER, PANORAMA_FRAGMENT_SHADER);
+    this.emitterProgram = createProgram(gl, EMITTER_VERTEX_SHADER, EMITTER_FRAGMENT_SHADER);
     this.mainUniforms = collectUniforms(gl, this.mainProgram, [
       'u_view_proj', 'u_textures', 'u_camera_pos', 'u_fog_color',
       'u_fog_density', 'u_time',
@@ -202,6 +250,11 @@ export class Renderer {
     this.panoramaUniforms = collectUniforms(gl, this.panoramaProgram, [
       'u_view_proj', 'u_panorama', 'u_camera_pos', 'u_fog_color', 'u_fog_density',
     ]);
+    this.emitterUniforms = collectUniforms(gl, this.emitterProgram, [
+      'u_view_proj', 'u_offset', 'u_scale', 'u_color',
+    ]);
+    this.showEmitters = false;
+    this.emitterCube = this.createEmitterCubeBuffer();
 
     this.sectorMeshes = [];
     this.portalMeshes = [];
@@ -406,6 +459,38 @@ export class Renderer {
 
     gl.bindVertexArray(null);
     gl.activeTexture(gl.TEXTURE0);
+  }
+
+  createEmitterCubeBuffer() {
+    const gl = this.gl;
+    const vao = gl.createVertexArray();
+    const buffer = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, buildEmitterCube(), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 6 * 4, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 6 * 4, 3 * 4);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    return { vao, buffer, count: 36 };
+  }
+
+  drawEmitters(level, camera) {
+    const emitters = level.emitters;
+    if (!this.emitterCube || !Array.isArray(emitters) || emitters.length === 0) return;
+    const gl = this.gl;
+    gl.useProgram(this.emitterProgram);
+    gl.uniformMatrix4fv(this.emitterUniforms.u_view_proj, false, camera.viewProjectionMatrix);
+    gl.uniform3f(this.emitterUniforms.u_color, 0.72, 0.42, 1.0);
+    gl.uniform1f(this.emitterUniforms.u_scale, 0.62);
+    gl.bindVertexArray(this.emitterCube.vao);
+    for (const emitter of emitters) {
+      gl.uniform3f(this.emitterUniforms.u_offset, emitter.x, emitter.y, emitter.z);
+      gl.drawArrays(gl.TRIANGLES, 0, this.emitterCube.count);
+    }
+    gl.bindVertexArray(null);
   }
 
   buildLevel(level) {
@@ -685,6 +770,14 @@ export class Renderer {
 
     gl.disable(gl.STENCIL_TEST);
     gl.bindVertexArray(null);
+
+    if (this.showEmitters) {
+      gl.disable(gl.STENCIL_TEST);
+      gl.enable(gl.DEPTH_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(true);
+      this.drawEmitters(level, camera);
+    }
 
     if (renderBias) {
       camera.position[0] = originalX;

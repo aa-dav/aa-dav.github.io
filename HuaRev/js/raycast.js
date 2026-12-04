@@ -3,6 +3,59 @@ import { getPolyhedronFaces, triangulatePolygon } from './geometry.js';
 
 const HIT_EPSILON = 0.02;
 const TIE_EPSILON = 0.01;
+const EMITTER_HALF_SIZE = 0.31;
+
+/** Ray vs the axis-aligned cube drawn around a sound emitter (editor gizmo). */
+export function raycastEmitters(level, origin, direction, maxDistance = 200) {
+  if (!Array.isArray(level.emitters) || level.emitters.length === 0) return null;
+  let best = null;
+  for (const emitter of level.emitters) {
+    const distance = rayBoxDistance(
+      origin,
+      direction,
+      emitter.x,
+      emitter.y,
+      emitter.z,
+      EMITTER_HALF_SIZE,
+    );
+    if (distance === null || distance > maxDistance || distance <= HIT_EPSILON) continue;
+    if (!best || distance < best.distance) {
+      best = {
+        kind: 'emitter',
+        emitter,
+        distance,
+        point: [
+          origin[0] + direction[0] * distance,
+          origin[1] + direction[1] * distance,
+          origin[2] + direction[2] * distance,
+        ],
+      };
+    }
+  }
+  return best;
+}
+
+function rayBoxDistance(origin, direction, cx, cy, cz, half) {
+  const offset = [origin[0] - cx, origin[1] - cy, origin[2] - cz];
+  let tMin = -Infinity;
+  let tMax = Infinity;
+  for (let axis = 0; axis < 3; axis++) {
+    const d = direction[axis];
+    if (Math.abs(d) < 1e-8) {
+      if (Math.abs(offset[axis]) > half) return null;
+      continue;
+    }
+    const inverse = 1 / d;
+    let t1 = (-half - offset[axis]) * inverse;
+    let t2 = (half - offset[axis]) * inverse;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  if (tMax < 0) return null;
+  return Math.max(0, tMin);
+}
 
 export function surfaceLabel(surface, edgeIndex = -1, part = 'main') {
   if (surface === 'floor') return 'ПОЛ';

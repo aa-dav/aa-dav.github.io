@@ -3,16 +3,52 @@ import { LevelEditor } from './editor.js';
 import { Input } from './input.js';
 import { Level, validateLevelData } from './level.js';
 import { PlayerController } from './player.js';
-import { describeHit, raycastSurface } from './raycast.js';
+import { describeHit, raycastEmitters, raycastSurface } from './raycast.js';
 import { Renderer } from './renderer.js';
 import { loadTexturePack } from './textures.js';
 import { loadPanoramaPack } from './panoramas.js';
+import { loadSoundPack } from './sounds.js';
 import { TexturePicker } from './texture-picker.js';
 import { TextureEditor } from './texture-editor.js';
 
-const LEVEL_URL = 'data/levels/first-room.json';
+const LEVELS_PATH = 'data/levels/';
+const LEVEL_INDEX_URL = `${LEVELS_PATH}index.json`;
 const TEXTURE_PATH = 'data/textures/';
+const SOUND_PATH = 'data/sounds/';
 const CAMERA_FORWARD = new Float32Array(3);
+const LEVEL_TITLE_COLLATOR = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+const LEVEL_MENU_ROW_HEIGHT = 52;
+const LEVEL_MENU_ITEM_HEIGHT = 46;
+const LEVEL_MENU_OVERSCAN = 6;
+
+// Used only while the level menu is open. The real level is loaded after the
+// user picks a file, so a broken level can never prevent the menu from booting.
+const MENU_LEVEL_DATA = {
+  format: 'huarev-level',
+  version: 2,
+  name: 'ГЛАВНОЕ МЕНЮ',
+  description: 'Служебная комната за главным меню.',
+  defaults: {
+    floorHeight: 0,
+    ceilingHeight: 4,
+    floorMaterial: { texture: 'asphalt' },
+    ceilingMaterial: { texture: 'concrete' },
+    wallMaterial: { texture: 'brick_red' },
+  },
+  sectors: [{
+    id: 'menu-sector',
+    name: 'МЕНЮ',
+    floorHeight: 0,
+    ceilingHeight: 4,
+    polygon: [[-4, -4], [4, -4], [4, 4], [-4, 4]],
+  }],
+  player: {
+    sector: 'menu-sector',
+    position: [0, 0, 0],
+    yaw: 0,
+    pitch: 0,
+  },
+};
 
 const dom = {
   canvas: document.getElementById('game'),
@@ -20,6 +56,12 @@ const dom = {
   boot: document.getElementById('boot'),
   bootFill: document.getElementById('boot-fill'),
   bootStatus: document.getElementById('boot-status'),
+  levelMenu: document.getElementById('level-menu'),
+  levelMenuList: document.getElementById('level-menu-list'),
+  levelMenuSearch: document.getElementById('level-menu-search'),
+  levelMenuCount: document.getElementById('level-menu-count'),
+  levelMenuNote: document.getElementById('level-menu-note'),
+  levelMenuRetry: document.getElementById('level-menu-retry'),
   sectorName: document.getElementById('sector-name'),
   sectorMeta: document.getElementById('sector-meta'),
   modeBadge: document.getElementById('mode-badge'),
@@ -42,6 +84,12 @@ const dom = {
 
 const state = {
   levelData: null,
+  levelUrl: null,
+  levelTitle: null,
+  levelEntries: [],
+  levelFiltered: [],
+  levelMenuFrame: 0,
+  levelLoading: false,
   level: null,
   camera: null,
   player: null,
@@ -52,6 +100,7 @@ const state = {
   input: null,
   texturePack: null,
   panoramaPack: null,
+  soundPack: null,
   mode: 'game',
   returnMode: 'game',
   ready: false,
@@ -96,10 +145,11 @@ function showBootError(error) {
   }
 }
 
-async function fetchLevelData() {
-  const response = await fetch(LEVEL_URL, { cache: 'no-cache' });
+async function fetchLevelData(url) {
+  if (!url) throw new Error('Уровень не выбран.');
+  const response = await fetch(url, { cache: 'no-cache' });
   if (!response.ok) {
-    throw new Error(`Не удалось загрузить ${LEVEL_URL}: HTTP ${response.status}`);
+    throw new Error(`Не удалось загрузить ${url}: HTTP ${response.status}`);
   }
   const data = await response.json();
   const validationError = validateLevelData(data);
@@ -107,12 +157,252 @@ async function fetchLevelData() {
   return data;
 }
 
+function levelUrlForFile(file) {
+  return LEVELS_PATH + String(file).split('/').map((part) => encodeURIComponent(part)).join('/');
+}
+
+function levelTitleFromFile(file) {
+  const name = String(file).split('/').pop() || String(file);
+  return name.replace(/\.json$/i, '').trim() || name;
+}
+
+async function fetchLevelIndex() {
+  const response = await fetch(LEVEL_INDEX_URL, { cache: 'no-cache' });
+  if (!response.ok) {
+    throw new Error(`Не удалось загрузить ${LEVEL_INDEX_URL}: HTTP ${response.status}`);
+  }
+  const data = await response.json();
+  const source = Array.isArray(data) ? data : data?.levels;
+  if (!Array.isArray(source)) {
+    throw new Error('Файл index.json не содержит массив levels.');
+  }
+
+  const entries = [];
+  const seen = new Set();
+  for (const item of source) {
+    let file = null;
+    let title = null;
+    if (typeof item === 'string') {
+      file = item.trim();
+    } else if (item && typeof item === 'object' && typeof item.file === 'string') {
+      file = item.file.trim();
+      if (typeof item.title === 'string' && item.title.trim()) title = item.title.trim();
+    }
+    if (!file) continue;
+    const key = file.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push({ file, title: title || levelTitleFromFile(file) });
+  }
+
+  entries.sort((a, b) => LEVEL_TITLE_COLLATOR.compare(a.title, b.title));
+  return entries;
+}
+
+function setLevelMenuNote(text, error = false) {
+  if (!dom.levelMenuNote) return;
+  dom.levelMenuNote.textContent = text || '';
+  dom.levelMenuNote.classList.toggle('is-error', Boolean(error));
+}
+
+function createLevelMenuItem(entry, index) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'level-menu-item';
+  button.dataset.file = entry.file;
+  button.style.top = `${index * LEVEL_MENU_ROW_HEIGHT}px`;
+  button.style.height = `${LEVEL_MENU_ITEM_HEIGHT}px`;
+  const title = document.createElement('span');
+  title.className = 'level-menu-item-title';
+  title.textContent = entry.title;
+  const meta = document.createElement('span');
+  meta.className = 'level-menu-item-meta';
+  meta.textContent = entry.file;
+  button.append(title, meta);
+  button.addEventListener('click', () => chooseLevel(entry));
+  return button;
+}
+
+// Only the visible slice of the list is in the DOM, so ten thousand levels
+// scroll as smoothly as ten.
+function renderLevelMenuWindow() {
+  const spacer = dom.levelMenuList?.querySelector('.level-menu-virtual');
+  if (!spacer) return;
+  const entries = state.levelFiltered;
+  const scrollTop = dom.levelMenuList.scrollTop;
+  const viewport = dom.levelMenuList.clientHeight || 240;
+  const total = entries.length;
+  const start = Math.max(0, Math.floor(scrollTop / LEVEL_MENU_ROW_HEIGHT) - LEVEL_MENU_OVERSCAN);
+  const end = Math.min(total, Math.ceil((scrollTop + viewport) / LEVEL_MENU_ROW_HEIGHT) + LEVEL_MENU_OVERSCAN);
+
+  for (const node of [...spacer.querySelectorAll('.level-menu-item')]) node.remove();
+  const fragment = document.createDocumentFragment();
+  for (let index = start; index < end; index++) {
+    fragment.append(createLevelMenuItem(entries[index], index));
+  }
+  spacer.append(fragment);
+}
+
+function scheduleLevelMenuWindow() {
+  if (state.levelMenuFrame) return;
+  state.levelMenuFrame = requestAnimationFrame(() => {
+    state.levelMenuFrame = 0;
+    renderLevelMenuWindow();
+  });
+}
+
+function renderLevelMenu(entries) {
+  if (!dom.levelMenuList) return;
+  const query = dom.levelMenuSearch.value.trim().toLocaleLowerCase('ru');
+  const filtered = query
+    ? entries.filter((entry) => (
+      entry.title.toLocaleLowerCase('ru').includes(query)
+      || entry.file.toLocaleLowerCase('ru').includes(query)
+    ))
+    : entries;
+
+  state.levelFiltered = filtered;
+  dom.levelMenuCount.textContent = query
+    ? `${filtered.length} / ${entries.length}`
+    : String(entries.length);
+
+  if (filtered.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'level-menu-empty';
+    empty.textContent = query
+      ? 'НИЧЕГО НЕ НАЙДЕНО'
+      : 'В ПАПКЕ data/levels ПОКА НЕТ УРОВНЕЙ.\nДОБАВЬТЕ JSON-ФАЙЛЫ И ЗАПУСТИТЕ:\nnode tools/generate-levels-index.mjs';
+    dom.levelMenuList.replaceChildren(empty);
+    return;
+  }
+
+  const spacer = document.createElement('div');
+  spacer.className = 'level-menu-virtual';
+  spacer.style.height = `${filtered.length * LEVEL_MENU_ROW_HEIGHT}px`;
+  dom.levelMenuList.replaceChildren(spacer);
+  dom.levelMenuList.scrollTop = 0;
+  renderLevelMenuWindow();
+}
+
+async function openLevelMenu() {
+  if (!dom.levelMenu) return;
+  document.body.classList.add('is-menu');
+  dom.levelMenu.setAttribute('aria-hidden', 'false');
+  dom.levelMenuRetry.hidden = true;
+  dom.levelMenuSearch.value = '';
+  setLevelMenuNote('');
+
+  if (state.levelEntries.length > 0) {
+    renderLevelMenu(state.levelEntries);
+  } else {
+    state.levelFiltered = [];
+    dom.levelMenuList.replaceChildren();
+    dom.levelMenuCount.textContent = '0';
+    setLevelMenuNote('ЗАГРУЗКА СПИСКА УРОВНЕЙ...');
+  }
+
+  const hadCache = state.levelEntries.length > 0;
+  dom.levelMenu.classList.add('is-loading');
+  try {
+    const entries = await fetchLevelIndex();
+    state.levelEntries = entries;
+    renderLevelMenu(entries);
+    setLevelMenuNote('');
+  } catch (error) {
+    console.error(error);
+    if (hadCache) {
+      setLevelMenuNote(`СПИСОК НЕ ОБНОВЛЁН: ${error.message}`, true);
+    } else {
+      dom.levelMenuList.replaceChildren();
+      dom.levelMenuCount.textContent = '0';
+      const empty = document.createElement('div');
+      empty.className = 'level-menu-empty';
+      empty.textContent = 'НЕ УДАЛОСЬ ЗАГРУЗИТЬ СПИСОК УРОВНЕЙ';
+      dom.levelMenuList.append(empty);
+      setLevelMenuNote(error.message, true);
+      dom.levelMenuRetry.hidden = false;
+    }
+  } finally {
+    dom.levelMenu.classList.remove('is-loading');
+    if (document.body.classList.contains('is-menu')) {
+      dom.levelMenuSearch.focus({ preventScroll: true });
+    }
+  }
+}
+
+function closeLevelMenu() {
+  if (!dom.levelMenu) return;
+  document.body.classList.remove('is-menu');
+  dom.levelMenu.setAttribute('aria-hidden', 'true');
+  dom.levelMenu.classList.remove('is-loading');
+  dom.levelMenuSearch.value = '';
+  setLevelMenuNote('');
+  state.levelLoading = false;
+  state.lastFrame = 0;
+  dom.canvas.focus({ preventScroll: true });
+}
+
+async function loadLevelFile(file, title = null) {
+  const url = levelUrlForFile(file);
+  const data = await fetchLevelData(url);
+  state.levelUrl = url;
+  state.levelTitle = title || levelTitleFromFile(file);
+  installLevelData(data);
+  resetHistory();
+  state.editor.markSaved();
+  initializeMode();
+  resize();
+  dom.canvas.focus({ preventScroll: true });
+  return state.level;
+}
+
+async function chooseLevel(entry) {
+  if (!entry || state.levelLoading) return;
+  state.levelLoading = true;
+  dom.levelMenu.classList.add('is-loading');
+  setLevelMenuNote(`ЗАГРУЗКА «${entry.title}»...`);
+  try {
+    await loadLevelFile(entry.file, entry.title);
+    closeLevelMenu();
+  } catch (error) {
+    console.error(error);
+    setLevelMenuNote(`ОШИБКА ЗАГРУЗКИ «${entry.title}»: ${error.message}`, true);
+  } finally {
+    state.levelLoading = false;
+    dom.levelMenu.classList.remove('is-loading');
+  }
+}
+
 async function boot() {
   try {
-    setBootProgress(6, 'ЧТЕНИЕ УРОВНЯ...');
-    state.levelData = await fetchLevelData();
-    setBootProgress(18, 'ПОСТРОЕНИЕ СЕКТОРОВ...');
-    state.level = new Level(state.levelData);
+    setBootProgress(6, 'ЗАГРУЗКА ТЕКСТУР 0/8...');
+    state.texturePack = await loadTexturePack(TEXTURE_PATH, (done, total, id) => {
+      const percent = 6 + (done / total) * 40;
+      setBootProgress(percent, `ЗАГРУЗКА ТЕКСТУР ${done}/${total} · ${id.toUpperCase()}`);
+    });
+
+    setBootProgress(46, 'ЗАГРУЗКА ПАНОРАМ 0/21...');
+    state.panoramaPack = await loadPanoramaPack('data/panoramas/', (done, total, id) => {
+      const percent = 46 + (done / total) * 12;
+      setBootProgress(percent, `ЗАГРУЗКА ПАНОРАМ ${done}/${total} · ${String(id).toUpperCase()}`);
+    });
+
+    setBootProgress(58, 'ЗАГРУЗКА ЗВУКОВ 0/7...');
+    try {
+      state.soundPack = await loadSoundPack(SOUND_PATH, (done, total, id) => {
+        const percent = 58 + (done / total) * 4;
+        setBootProgress(percent, `ЗАГРУЗКА ЗВУКОВ ${done}/${total} · ${String(id).toUpperCase()}`);
+      });
+    } catch (error) {
+      // A missing or undecodable sound pack must not block the level editor.
+      console.error('Звуковой пак не загружен:', error);
+      state.soundPack = null;
+    }
+
+    setBootProgress(62, 'ПОДГОТОВКА ГЛАВНОГО МЕНЮ...');
+    state.levelData = MENU_LEVEL_DATA;
+    state.level = new Level(MENU_LEVEL_DATA);
+    applyTextureAnimationDefaults(state.level, state.texturePack);
 
     state.camera = new FlyCamera({
       position: [0, 1.65, 0],
@@ -121,19 +411,7 @@ async function boot() {
       fov: 74,
     });
     state.player = new PlayerController(state.level, state.camera);
-
-    setBootProgress(24, 'ЗАГРУЗКА ТЕКСТУР 0/8...');
-    state.texturePack = await loadTexturePack(TEXTURE_PATH, (done, total, id) => {
-      const percent = 24 + (done / total) * 34;
-      setBootProgress(percent, `ЗАГРУЗКА ТЕКСТУР ${done}/${total} · ${id.toUpperCase()}`);
-    });
-
-    setBootProgress(58, 'ЗАГРУЗКА ПАНОРАМ 0/21...');
-    state.panoramaPack = await loadPanoramaPack('data/panoramas/', (done, total, id) => {
-      const percent = 58 + (done / total) * 7;
-      setBootProgress(percent, `ЗАГРУЗКА ПАНОРАМ ${done}/${total} · ${String(id).toUpperCase()}`);
-    });
-    applyTextureAnimationDefaults(state.level, state.texturePack);
+    state.player.onSound = handlePlayerSound;
 
     setBootProgress(66, 'СОЗДАНИЕ WEBGL2-РЕНДЕРЕРА...');
     state.renderer = new Renderer(dom.canvas, state.texturePack, state.panoramaPack, state.level);
@@ -153,6 +431,7 @@ async function boot() {
       texturePack: state.texturePack,
       panoramaPack: state.panoramaPack,
       texturePicker: state.texturePicker,
+      sounds: state.soundPack?.getSounds() || [],
       onChanged: handleLevelChanged,
       onReset: resetLevel,
       onStatus: handleEditorStatus,
@@ -178,6 +457,7 @@ async function boot() {
     setBootProgress(100, 'ГОТОВО');
     dom.canvas.focus({ preventScroll: true });
     requestAnimationFrame(frame);
+    openLevelMenu();
   } catch (error) {
     showBootError(error);
   }
@@ -201,6 +481,14 @@ function bindInterface() {
   dom.btnMode.addEventListener('click', toggle3DMode);
   dom.btnEditor.addEventListener('click', toggleTopdown);
   dom.btnFullscreen.addEventListener('click', toggleFullscreen);
+  dom.levelMenuSearch.addEventListener('input', () => renderLevelMenu(state.levelEntries));
+  dom.levelMenuList.addEventListener('scroll', scheduleLevelMenuWindow, { passive: true });
+  window.addEventListener('resize', scheduleLevelMenuWindow);
+  dom.levelMenuRetry.addEventListener('click', () => openLevelMenu());
+
+  // Browsers start the audio context suspended; the first gesture unlocks it.
+  window.addEventListener('pointerdown', () => state.soundPack?.resume(), { passive: true });
+  window.addEventListener('keydown', () => state.soundPack?.resume(), { passive: true });
 
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 80));
@@ -215,6 +503,7 @@ function handleKeyDown(event) {
   if (target instanceof HTMLElement && (target.matches('input, select, textarea') || target.isContentEditable)) {
     return;
   }
+  if (document.body.classList.contains('is-menu')) return;
   if (state.texturePicker?.isOpen()) return;
 
   const modifier = event.ctrlKey || event.metaKey;
@@ -338,6 +627,7 @@ function setMode(mode, { requestPointerLock = true } = {}) {
 
   document.body.classList.remove('is-game', 'is-editor3d', 'is-topdown');
   document.body.classList.add(`is-${mode}`);
+  if (state.renderer) state.renderer.showEmitters = mode === 'editor3d';
   state.editor.setActive(mode === 'topdown');
 
   if (mode === 'topdown') {
@@ -402,6 +692,7 @@ function updateModeUi() {
 
 function handleLevelChanged(payload) {
   if (!state.renderer) return;
+  if (state.soundPack) state.soundPack.syncEmitters(state.level.emitters);
   if (payload?.topology !== false) {
     state.renderer.buildLevel(state.level);
   }
@@ -433,6 +724,26 @@ function applyTextureAnimationDefaults(level, texturePack) {
     for (const material of sector.wallMaterials) apply(material);
     for (const material of sector.wallUpperMaterials) apply(material);
     for (const material of sector.wallLowerMaterials) apply(material);
+  }
+}
+
+function handlePlayerSound(kind, details = {}) {
+  const pack = state.soundPack;
+  if (!pack || state.mode !== 'game') return;
+  const water = Boolean(details.water);
+  const volume = Number.isFinite(details.volume) ? details.volume : 1;
+  if (kind === 'footstep') {
+    pack.play(water ? 'footstep_water' : 'footstep_solid', {
+      volume: volume * 0.85,
+      rate: 0.94 + Math.random() * 0.12,
+    });
+  } else if (kind === 'jump') {
+    pack.play(water ? 'jump_water' : 'jump', { volume });
+  } else if (kind === 'land') {
+    pack.play(water ? 'land_water' : 'land', {
+      volume: volume * 0.9,
+      rate: 0.97 + Math.random() * 0.06,
+    });
   }
 }
 
@@ -490,7 +801,11 @@ function applyBrush() {
     showToast('КИСТЬ ПУСТА: НАСТРОЙТЕ ТЕКСТУРУ ЧЕРЕЗ T И ЗАКРОЙТЕ ОКНО');
     return;
   }
-  const hit = getTargetSurface();
+  const hit = getTargetHit();
+  if (hit?.kind === 'emitter') {
+    showToast('У ИЗЛУЧАТЕЛЯ ЗВУКА НЕТ ТЕКСТУРЫ');
+    return;
+  }
   if (!hit?.material) {
     showToast('НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ');
     return;
@@ -511,7 +826,11 @@ function applyBrush() {
 
 function openTextureEditor() {
   if (state.mode !== 'editor3d') return;
-  const hit = getTargetSurface();
+  const hit = getTargetHit();
+  if (hit?.kind === 'emitter') {
+    showToast('У ИЗЛУЧАТЕЛЯ ЗВУКА НЕТ ТЕКСТУРЫ');
+    return;
+  }
   if (!hit) {
     showToast('НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ');
     return;
@@ -522,9 +841,15 @@ function openTextureEditor() {
   }
 }
 
-function getTargetSurface() {
+/** Nearest editor target: a sound-emitter cube in front of any surface. */
+function getTargetHit() {
   const direction = state.camera.getForward(CAMERA_FORWARD);
-  return raycastSurface(state.level, state.camera.position, direction, 160);
+  const surface = raycastSurface(state.level, state.camera.position, direction, 160);
+  const emitterHit = raycastEmitters(state.level, state.camera.position, direction, 160);
+  if (emitterHit && (!surface || emitterHit.distance < surface.distance - 0.08)) {
+    return emitterHit;
+  }
+  return surface;
 }
 
 function movePlayerToTopdown(x, z) {
@@ -602,9 +927,13 @@ function adjustPolyhedronHeight(hit, delta, fine) {
 
 function adjustTargetHeight(delta, fine = false) {
   if (state.mode !== 'editor3d') return;
-  const hit = getTargetSurface();
+  const hit = getTargetHit();
   if (!hit) {
-    showToast('НАВЕДИТЕСЬ НА СТЕНУ, ПОЛ, ПОТОЛОК ИЛИ ТЕЛО');
+    showToast('НАВЕДИТЕСЬ НА СТЕНУ, ПОЛ, ПОТОЛОК, ТЕЛО ИЛИ ИЗЛУЧАТЕЛЬ');
+    return;
+  }
+  if (hit.kind === 'emitter') {
+    adjustEmitterHeight(hit.emitter, delta, fine);
     return;
   }
   const sector = state.level.sectors[hit.sectorIndex];
@@ -633,16 +962,38 @@ function adjustTargetHeight(delta, fine = false) {
   recordHistory(`pg:${performance.now()}`);
 }
 
+function adjustEmitterHeight(emitter, delta, fine = false) {
+  const step = fine ? 0.5 / 8 : 0.5;
+  const sectorIndex = state.level.findSectorIndexAt(emitter.x, emitter.z);
+  const sector = state.level.sectors[sectorIndex];
+  const min = sector ? sector.floorHeight + 0.05 : -200;
+  const max = sector ? sector.ceilingHeight - 0.05 : 400;
+  const next = Math.max(min, Math.min(max, emitter.y + Math.sign(delta) * step));
+  if (Math.abs(next - emitter.y) < 1e-6) {
+    showToast('ИЗЛУЧАТЕЛЬ УПИРАЕТСЯ В ПОЛ ИЛИ ПОТОЛОК');
+    return;
+  }
+  emitter.y = Math.round(next * 1000) / 1000;
+  state.editor?.refreshEmitterInspector();
+  updateTargetInfo(true);
+  recordHistory(`emitter-height:${emitter.id}`);
+  showToast(`ИЗЛУЧАТЕЛЬ ${emitter.name.toUpperCase()} · ВЫСОТА ${emitter.y.toFixed(2)} М`);
+}
+
 function updateTargetInfo(force = false) {
   if (!dom.targetInfo) return;
   if (state.mode !== 'editor3d') {
     state.currentTarget = null;
     return;
   }
-  const hit = getTargetSurface();
+  const hit = getTargetHit();
   state.currentTarget = hit;
   dom.targetInfo.classList.toggle('is-empty', !hit);
-  if (hit) {
+  if (hit?.kind === 'emitter') {
+    const emitter = hit.emitter;
+    const soundLabel = state.soundPack?.labelFor(emitter.sound) || emitter.sound;
+    dom.targetInfo.innerHTML = `ЦЕЛЬ: <b>ИЗЛУЧАТЕЛЬ «${emitter.name.toUpperCase()}»</b> · ${soundLabel.toUpperCase()} · Y ${emitter.y.toFixed(2)} М · PGUP/PGDN — ВЫСОТА · ALT — ТОЧНО`;
+  } else if (hit) {
     dom.targetInfo.innerHTML = hit.surface === 'polyhedron'
       ? `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · F — КИСТЬ · PGUP/PGDN — ВЫСОТА/СДВИГ · ALT — ТОЧНО`
       : `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · F — КИСТЬ · PGUP/PGDN — ВЫСОТА · ALT — ТОЧНО`;
@@ -757,17 +1108,21 @@ function installLevelData(data) {
   applyTextureAnimationDefaults(state.level, state.texturePack);
   state.editor.setLevel(state.level);
   state.player = new PlayerController(state.level, state.camera);
+  state.player.onSound = handlePlayerSound;
+  state.soundPack?.syncEmitters(state.level.emitters);
   state.renderer.buildLevel(state.level);
   state.activeSectorIndex = 0;
   if (state.mode === 'game' || state.mode === 'topdown') state.player.syncCamera();
   updateHud(true);
   updateTargetInfo(true);
+  closeLevelMenu();
   return state.level;
 }
 
 async function resetLevel() {
   try {
-    const data = await fetchLevelData();
+    if (!state.levelUrl) throw new Error('Уровень ещё не выбран.');
+    const data = await fetchLevelData(state.levelUrl);
     installLevelData(data);
     resetHistory();
     state.editor.markSaved();
@@ -850,6 +1205,11 @@ function updatePerformance(dt) {
 
 function frame(timestamp) {
   if (!state.ready) return;
+  if (document.body.classList.contains('is-menu')) {
+    state.lastFrame = timestamp;
+    requestAnimationFrame(frame);
+    return;
+  }
   if (!state.lastFrame) state.lastFrame = timestamp;
   const dt = Math.min(0.05, Math.max(0.0001, (timestamp - state.lastFrame) / 1000));
   state.lastFrame = timestamp;
@@ -884,6 +1244,8 @@ function frame(timestamp) {
     state.editor.update();
   }
 
+  state.soundPack?.update(state.camera, state.mode === 'game');
+
   state.hudTimer += dt;
   if (state.hudTimer >= 0.8) {
     state.hudTimer = 0;
@@ -902,6 +1264,9 @@ window.addEventListener('unhandledrejection', (event) => {
 
 window.__HUAREV__ = {
   get level() { return state.level; },
+  get levelUrl() { return state.levelUrl; },
+  get levelTitle() { return state.levelTitle; },
+  get levelEntries() { return state.levelEntries; },
   get camera() { return state.camera; },
   get player() { return state.player; },
   get renderer() { return state.renderer; },
@@ -910,6 +1275,7 @@ window.__HUAREV__ = {
   get texturePicker() { return state.texturePicker; },
   get texturePack() { return state.texturePack; },
   get panoramaPack() { return state.panoramaPack; },
+  get soundPack() { return state.soundPack; },
   get brushMaterial() { return state.brushMaterial; },
   get mode() { return state.mode; },
   get history() { return state.history; },
@@ -919,6 +1285,9 @@ window.__HUAREV__ = {
   get target() { return state.currentTarget; },
   setMode,
   loadLevelData: installLevelData,
+  loadLevelFile,
+  openLevelMenu,
+  closeLevelMenu,
   toggle3DMode,
   toggleTopdown,
   openTextureEditor,

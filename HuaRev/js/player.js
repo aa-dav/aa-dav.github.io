@@ -14,6 +14,8 @@ const GROUND_ACCEL = 18;
 const AIR_ACCEL = 4.5;
 const MOUSE_SENSITIVITY = 0.0022;
 
+const STEP_STRIDE = 1.7;
+
 const TMP = { x: 0, z: 0 };
 
 /**
@@ -34,6 +36,10 @@ export class PlayerController {
     this.radius = RADIUS;
     this.height = BODY_HEIGHT;
     this.eyeHeight = EYE_HEIGHT;
+    this.onSound = null;
+    this.water = false;
+    this.stepDistance = 0;
+    this.wasGrounded = true;
     this.spawnFromLevel();
   }
 
@@ -197,6 +203,9 @@ export class PlayerController {
     if (jumpRequested && this.grounded && !this.sliding) {
       this.velocity[1] = JUMP_SPEED;
       this.grounded = false;
+      this.wasGrounded = false;
+      this.stepDistance = 0;
+      this.onSound?.('jump', { water: this.isWaterSupport(standingSupport) });
     }
 
     const startX = this.feet[0];
@@ -255,6 +264,7 @@ export class PlayerController {
       this.velocity[1] -= GRAVITY * dt;
     }
     this.feet[1] += this.velocity[1] * dt;
+    const fallSpeed = Math.max(0, -this.velocity[1]);
 
     const maxFeet = support.ceiling - BODY_HEIGHT;
     if (this.feet[1] + BODY_HEIGHT > support.ceiling) {
@@ -270,7 +280,48 @@ export class PlayerController {
       this.grounded = false;
     }
 
+    this.water = this.isWaterSupport(support);
+    if (!this.wasGrounded && this.grounded) {
+      this.onSound?.('land', {
+        water: this.water,
+        volume: clamp(fallSpeed / 9, 0.3, 1),
+      });
+      this.stepDistance = 0;
+    }
+    this.wasGrounded = this.grounded;
+
+    const moved = Math.hypot(this.feet[0] - startX, this.feet[2] - startZ);
+    if (this.grounded && !this.sliding) {
+      this.stepDistance += moved;
+      if (this.stepDistance >= STEP_STRIDE) {
+        this.stepDistance -= STEP_STRIDE;
+        this.onSound?.('footstep', { water: this.water, volume: 1 });
+      }
+    } else if (!this.grounded) {
+      this.stepDistance = 0;
+    }
+
     this.syncCamera();
+  }
+
+  /**
+   * Water sounds are driven by the material's `animated` flag (the "water
+   * ripple" checkbox in the texture editor), not by a fixed list of texture
+   * ids: any floor tile with ripples enabled becomes water for the player.
+   * Standing on a polyhedron is always solid ground, even above a rippling
+   * floor, so the support itself decides which sound set is used.
+   */
+  isWaterSupport(support) {
+    return Boolean(
+      support
+      && !support.solid
+      && support.sector?.floorMaterial?.animated,
+    );
+  }
+
+  /** True while the player's feet rest on a water floor. */
+  isStandingInWater() {
+    return this.water;
   }
 
   syncCamera() {
@@ -351,6 +402,7 @@ export class PlayerController {
           gradientX: 0,
           gradientZ: 0,
           sector,
+          solid: false,
         };
       } else if (result && Math.abs(sector.floorHeight - result.floor) < 1e-4) {
         result.ceiling = Math.min(result.ceiling, sector.ceilingHeight);
@@ -374,6 +426,7 @@ export class PlayerController {
           result.slope = gradient.slope;
           result.gradientX = gradient.x;
           result.gradientZ = gradient.z;
+          result.solid = true;
         }
         if (feetY < bottom - 1e-4) result.ceiling = Math.min(result.ceiling, bottom);
         continue;
@@ -385,6 +438,7 @@ export class PlayerController {
         result.gradientX = 0;
         result.gradientZ = 0;
         result.ceiling = Math.min(result.ceiling, result.sector.ceilingHeight);
+        result.solid = true;
       }
       if (feetY < bottom - 1e-4) {
         result.ceiling = Math.min(result.ceiling, bottom);
