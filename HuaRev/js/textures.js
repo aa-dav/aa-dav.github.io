@@ -1,7 +1,7 @@
 /**
- * Loads the generated texture pack. The renderer uploads all eight 64x64
- * images into a single WebGL2 TEXTURE_2D_ARRAY, so every sector can be drawn
- * with a single texture bind and one draw call.
+ * Loads the generated texture pack. The renderer uploads every 64x64 image
+ * into a single WebGL2 TEXTURE_2D_ARRAY, so every sector can be drawn with a
+ * single texture bind and one draw call.
  */
 export async function loadTexturePack(basePath = 'data/textures/', onProgress = null) {
   const manifestUrl = `${basePath}manifest.json`;

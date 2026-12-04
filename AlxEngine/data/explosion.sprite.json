@@ -1,0 +1,9 @@
+{
+  "texture": "explosionSprite",
+  "frameWidth": 64,
+  "frameHeight": 128,
+  "animations": {
+    "explode": { "frames": [0, 1, 2, 3, 4, 5, 6, 7], "fps": 14, "loop": false }
+  },
+  "defaultAnimation": "explode"
+}

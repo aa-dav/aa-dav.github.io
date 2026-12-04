@@ -47,6 +47,48 @@
       },
       "preview": "previews/night_tokyo.png",
       "previewBytes": 14339
+    },
+    {
+      "id": "storm_city",
+      "label": "Дневной город с грозой",
+      "faces": {
+        "px": "storm_city_px.png",
+        "nx": "storm_city_nx.png",
+        "py": "storm_city_py.png",
+        "ny": "storm_city_ny.png",
+        "pz": "storm_city_pz.png",
+        "nz": "storm_city_nz.png"
+      },
+      "preview": "previews/storm_city.png",
+      "previewBytes": 101937
+    },
+    {
+      "id": "desert_canyon",
+      "label": "Пустынный каньон",
+      "faces": {
+        "px": "desert_canyon_px.png",
+        "nx": "desert_canyon_nx.png",
+        "py": "desert_canyon_py.png",
+        "ny": "desert_canyon_ny.png",
+        "pz": "desert_canyon_pz.png",
+        "nz": "desert_canyon_nz.png"
+      },
+      "preview": "previews/desert_canyon.png",
+      "previewBytes": 126436
+    },
+    {
+      "id": "ringed_planet",
+      "label": "Планета с кольцами",
+      "faces": {
+        "px": "ringed_planet_px.png",
+        "nx": "ringed_planet_nx.png",
+        "py": "ringed_planet_py.png",
+        "ny": "ringed_planet_ny.png",
+        "pz": "ringed_planet_pz.png",
+        "nz": "ringed_planet_nz.png"
+      },
+      "preview": "previews/ringed_planet.png",
+      "previewBytes": 60803
     }
   ]
 }

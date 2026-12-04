@@ -351,8 +351,15 @@ function appendPolyhedra(vertices, level, sectorIndex, texturePack) {
       emit([face.points[0], face.points[2], face.points[3]]);
     } else if (face.points.length > 4) {
       const polygon2d = face.points.map((point) => ({ x: point[0], z: point[2] }));
+      const sourceSign = Math.sign(polygonSignedArea(polygon2d));
       for (const triangle of triangulatePolygon(polygon2d)) {
-        emit(triangle.map((index) => face.points[index]));
+        // triangulatePolygon normalizes its working polygon to CCW. That is
+        // fine for floors/ceilings, but an already oriented cap may be CW:
+        // preserve the face winding so back-face culling keeps the cap visible.
+        const indices = Math.sign(triangleWindingSign(polygon2d, triangle)) === sourceSign
+          ? triangle
+          : [...triangle].reverse();
+        emit(indices.map((index) => face.points[index]));
       }
     } else {
       emit(face.points);

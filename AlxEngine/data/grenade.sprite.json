@@ -1,0 +1,9 @@
+{
+  "texture": "grenadeSprite",
+  "frameWidth": 16,
+  "frameHeight": 16,
+  "animations": {
+    "idle": { "frames": [0], "fps": 1, "loop": true }
+  },
+  "defaultAnimation": "idle"
+}

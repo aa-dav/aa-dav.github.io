@@ -1,0 +1,10 @@
+{
+  "texture": "playerSprite",
+  "frameWidth": 32,
+  "frameHeight": 64,
+  "animations": {
+    "idle": { "frames": [0, 1, 2, 3], "fps": 4, "loop": true },
+    "walk": { "frames": [4, 5, 6, 7], "fps": 8, "loop": true }
+  },
+  "defaultAnimation": "idle"
+}

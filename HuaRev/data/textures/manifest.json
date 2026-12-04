@@ -67,6 +67,662 @@
       "worldScale": 3,
       "tileSize": 64,
       "animated": false
+    },
+    {
+      "id": "brick_white",
+      "file": "brick_white.png",
+      "label": "Белый кирпич",
+      "worldScale": 1.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "plaster_wall",
+      "file": "plaster_wall.png",
+      "label": "Штукатурка",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "siding_wood",
+      "file": "siding_wood.png",
+      "label": "Деревянный сайдинг",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "panel_facade",
+      "file": "panel_facade.png",
+      "label": "Панельный фасад",
+      "worldScale": 3.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "wallpaper_stripe",
+      "file": "wallpaper_stripe.png",
+      "label": "Обои в полоску",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "wallpaper_floral",
+      "file": "wallpaper_floral.png",
+      "label": "Обои с цветами",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "stone_wall",
+      "file": "stone_wall.png",
+      "label": "Каменная кладка",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "window_frame",
+      "file": "window_frame.png",
+      "label": "Окно",
+      "worldScale": 3,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "window_lit",
+      "file": "window_lit.png",
+      "label": "Светящееся окно",
+      "worldScale": 3,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "door_metal",
+      "file": "door_metal.png",
+      "label": "Металлическая дверь",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "roof_tile",
+      "file": "roof_tile.png",
+      "label": "Черепичная крыша",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "roof_shingle",
+      "file": "roof_shingle.png",
+      "label": "Крыша из гонта",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "roof_metal",
+      "file": "roof_metal.png",
+      "label": "Железная крыша",
+      "worldScale": 2.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "roof_slate",
+      "file": "roof_slate.png",
+      "label": "Сланцевая крыша",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "circuit_board",
+      "file": "circuit_board.png",
+      "label": "Плата",
+      "worldScale": 1.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "server_rack",
+      "file": "server_rack.png",
+      "label": "Серверная стойка",
+      "worldScale": 1.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "cable_panel",
+      "file": "cable_panel.png",
+      "label": "Патч-панель",
+      "worldScale": 1.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "tech_panel",
+      "file": "tech_panel.png",
+      "label": "Панель управления",
+      "worldScale": 1.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "wood_floor",
+      "file": "wood_floor.png",
+      "label": "Дощатый пол",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "tile_floor",
+      "file": "tile_floor.png",
+      "label": "Шахматный пол",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "tile_bath",
+      "file": "tile_bath.png",
+      "label": "Кафельная плитка",
+      "worldScale": 2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "metal_plate",
+      "file": "metal_plate.png",
+      "label": "Рифлёный металл",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "grate_vent",
+      "file": "grate_vent.png",
+      "label": "Вентиляционная решётка",
+      "worldScale": 1.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "hazard_stripes",
+      "file": "hazard_stripes.png",
+      "label": "Аварийные полосы",
+      "worldScale": 2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "locker_metal",
+      "file": "locker_metal.png",
+      "label": "Металлические шкафчики",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "cabinet_wood",
+      "file": "cabinet_wood.png",
+      "label": "Деревянный шкаф",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "crate_wood",
+      "file": "crate_wood.png",
+      "label": "Деревянный ящик",
+      "worldScale": 2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "office_partition",
+      "file": "office_partition.png",
+      "label": "Офисная перегородка",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "grass_dry",
+      "file": "grass_dry.png",
+      "label": "Сухая трава",
+      "worldScale": 2.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "moss",
+      "file": "moss.png",
+      "label": "Мшистая земля",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "water_swamp",
+      "file": "water_swamp.png",
+      "label": "Болотная вода",
+      "worldScale": 3.4,
+      "tileSize": 64,
+      "animated": true
+    },
+    {
+      "id": "water_deep",
+      "file": "water_deep.png",
+      "label": "Глубокая вода",
+      "worldScale": 3.8,
+      "tileSize": 64,
+      "animated": true
+    },
+    {
+      "id": "dirt",
+      "file": "dirt.png",
+      "label": "Земля",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "gravel",
+      "file": "gravel.png",
+      "label": "Гравий",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "sand",
+      "file": "sand.png",
+      "label": "Песок",
+      "worldScale": 3,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "snow",
+      "file": "snow.png",
+      "label": "Снег",
+      "worldScale": 3,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "ice",
+      "file": "ice.png",
+      "label": "Лёд",
+      "worldScale": 2.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "rock",
+      "file": "rock.png",
+      "label": "Скала",
+      "worldScale": 2.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "mossy_stone",
+      "file": "mossy_stone.png",
+      "label": "Замшелый камень",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "fallen_leaves",
+      "file": "fallen_leaves.png",
+      "label": "Опавшие листья",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "hedge",
+      "file": "hedge.png",
+      "label": "Живая изгородь",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "bark",
+      "file": "bark.png",
+      "label": "Кора дерева",
+      "worldScale": 2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "lava",
+      "file": "lava.png",
+      "label": "Лава",
+      "worldScale": 3,
+      "tileSize": 64,
+      "animated": true
+    },
+    {
+      "id": "toxic_water",
+      "file": "toxic_water.png",
+      "label": "Токсичная вода",
+      "worldScale": 3.4,
+      "tileSize": 64,
+      "animated": true
+    },
+    {
+      "id": "sidewalk",
+      "file": "sidewalk.png",
+      "label": "Тротуарная плитка",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "road_line",
+      "file": "road_line.png",
+      "label": "Дорога с разметкой",
+      "worldScale": 3.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "manhole",
+      "file": "manhole.png",
+      "label": "Канализационный люк",
+      "worldScale": 2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "corrugated",
+      "file": "corrugated.png",
+      "label": "Профнастил",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "pipes",
+      "file": "pipes.png",
+      "label": "Трубы",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "concrete_stained",
+      "file": "concrete_stained.png",
+      "label": "Загрязнённый бетон",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "brick_fireplace",
+      "file": "brick_fireplace.png",
+      "label": "Печной кирпич",
+      "worldScale": 1.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "solar_panel",
+      "file": "solar_panel.png",
+      "label": "Солнечная панель",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "hazard_red",
+      "file": "hazard_red.png",
+      "label": "Красно-белые полосы",
+      "worldScale": 2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "graffiti",
+      "file": "graffiti.png",
+      "label": "Граффити",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "poster",
+      "file": "poster.png",
+      "label": "Плакат",
+      "worldScale": 1.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "ceiling_panel",
+      "file": "ceiling_panel.png",
+      "label": "Потолочная панель",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "ceiling_light",
+      "file": "ceiling_light.png",
+      "label": "Потолочный светильник",
+      "worldScale": 1.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "fluorescent_light",
+      "file": "fluorescent_light.png",
+      "label": "Люминесцентная лампа",
+      "worldScale": 1.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "carpet_office",
+      "file": "carpet_office.png",
+      "label": "Офисный ковролин",
+      "worldScale": 2.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "carpet_red",
+      "file": "carpet_red.png",
+      "label": "Красный ковёр",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "marble",
+      "file": "marble.png",
+      "label": "Мрамор",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "granite",
+      "file": "granite.png",
+      "label": "Гранит",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "parquet",
+      "file": "parquet.png",
+      "label": "Паркет",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "linoleum",
+      "file": "linoleum.png",
+      "label": "Линолеум",
+      "worldScale": 2.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "wallpaper_damask",
+      "file": "wallpaper_damask.png",
+      "label": "Обои с дамаском",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "wallpaper_peeling",
+      "file": "wallpaper_peeling.png",
+      "label": "Оторванные обои",
+      "worldScale": 2.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "bookshelf",
+      "file": "bookshelf.png",
+      "label": "Книжный шкаф",
+      "worldScale": 2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "curtain",
+      "file": "curtain.png",
+      "label": "Шторы",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "door_wood",
+      "file": "door_wood.png",
+      "label": "Деревянная дверь",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "door_garage",
+      "file": "door_garage.png",
+      "label": "Гаражные ворота",
+      "worldScale": 2.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "door_elevator",
+      "file": "door_elevator.png",
+      "label": "Дверь лифта",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "window_shop",
+      "file": "window_shop.png",
+      "label": "Витрина",
+      "worldScale": 3,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "window_broken",
+      "file": "window_broken.png",
+      "label": "Разбитое окно",
+      "worldScale": 3,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "shutter_metal",
+      "file": "shutter_metal.png",
+      "label": "Металлические жалюзи",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "screen_monitor",
+      "file": "screen_monitor.png",
+      "label": "Экран монитора",
+      "worldScale": 1.4,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "keypad",
+      "file": "keypad.png",
+      "label": "Кодовый замок",
+      "worldScale": 1.2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "biohazard",
+      "file": "biohazard.png",
+      "label": "Знак биологической опасности",
+      "worldScale": 1.6,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "vending_machine",
+      "file": "vending_machine.png",
+      "label": "Торговый автомат",
+      "worldScale": 1.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "arcade_machine",
+      "file": "arcade_machine.png",
+      "label": "Аркадный автомат",
+      "worldScale": 1.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "barrel_metal",
+      "file": "barrel_metal.png",
+      "label": "Металлическая бочка",
+      "worldScale": 1.8,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "alien_flesh",
+      "file": "alien_flesh.png",
+      "label": "Инопланетная плоть",
+      "worldScale": 2,
+      "tileSize": 64,
+      "animated": false
+    },
+    {
+      "id": "slime",
+      "file": "slime.png",
+      "label": "Слизь",
+      "worldScale": 2.2,
+      "tileSize": 64,
+      "animated": true
     }
   ]
 }

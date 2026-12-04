@@ -1,0 +1,9 @@
+{
+  "texture": "bulletSprite",
+  "frameWidth": 10,
+  "frameHeight": 10,
+  "animations": {
+    "idle": { "frames": [0], "fps": 1, "loop": true }
+  },
+  "defaultAnimation": "idle"
+}

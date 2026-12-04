@@ -1,0 +1,51 @@
+{
+  "map": "map01",
+  "layers": {
+    "front": [
+      { "map": "map01bg", "factor": 0.375 }
+    ],
+    "back": []
+  },
+  "actors": {
+    "bullet": {
+      "sprite": "bullet",
+      "width": 10,
+      "height": 10,
+      "speed": 720,
+      "damage": 10,
+      "health": 1,
+      "maxActive": 3
+    },
+    "grenade": {
+      "sprite": "grenade",
+      "width": 16,
+      "height": 16,
+      "speed": 340,
+      "upSpeed": 380,
+      "gravity": 900,
+      "maxFallSpeed": 1000,
+      "damage": 0,
+      "health": 10,
+      "maxActive": 2,
+      "explosion": "explosion"
+    },
+    "explosion": {
+      "sprite": "explosion",
+      "width": 64,
+      "height": 128,
+      "radius": 96,
+      "damage": 30,
+      "collidable": false,
+      "damageable": false
+    }
+  },
+  "walls": {
+    "solid": [64, 65],
+    "slopeUp": [66],
+    "slopeDown": [67],
+    "ladder": [68],
+    "deadly": [128],
+    "diagCeilDown": [129],
+    "diagCeilUp": [130]
+  }
+}
