@@ -275,6 +275,108 @@ function wind() {
   return normalize(samples, 0.82);
 }
 
+/**
+ * Enemy attack: a short aggressive growl. A detuned pair of falling saw-like
+ * tones sits under a band-passed noise snarl so it cuts through footsteps.
+ */
+function enemyAttack() {
+  const rng = mulberry32(0x3a71);
+  const duration = 0.34;
+  const samples = makeBuffer(duration);
+  const snarl = new Biquad(SAMPLE_RATE).setBandpass(620, 1.1);
+  const low = new Biquad(SAMPLE_RATE).setLowpass(900, 0.8);
+  let phaseA = 0;
+  let phaseB = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const freq = 168 - 64 * Math.min(1, t * 3.2);
+    phaseA += (TAU * freq) / SAMPLE_RATE;
+    phaseB += (TAU * freq * 1.012) / SAMPLE_RATE;
+    const attack = Math.min(1, t / 0.015);
+    const envelope = Math.exp(-t * 7.5) * attack;
+    const tone = (Math.sin(phaseA) + 0.55 * Math.sin(phaseB)) * 0.5;
+    const rasp = snarl.process(rng() * 2 - 1) * 0.5;
+    const body = low.process(rng() * 2 - 1) * 0.2;
+    samples[i] = (tone * 0.7 + rasp + body) * envelope;
+  }
+  return normalize(samples, 0.9);
+}
+
+/** Enemy hurt: a brief, high yelp with a noisy edge. */
+function enemyHurt() {
+  const rng = mulberry32(0x6d2b);
+  const duration = 0.24;
+  const samples = makeBuffer(duration);
+  const edge = new Biquad(SAMPLE_RATE).setBandpass(1500, 1.4);
+  let phase = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const freq = 520 - 210 * Math.min(1, t * 4);
+    phase += (TAU * freq) / SAMPLE_RATE;
+    const envelope = Math.exp(-t * 16) * Math.min(1, t / 0.008);
+    const tone = Math.sin(phase) * 0.62;
+    const hiss = edge.process(rng() * 2 - 1) * 0.45;
+    samples[i] = (tone + hiss) * envelope;
+  }
+  return normalize(samples, 0.86);
+}
+
+/** Enemy death: a long falling groan that collapses into low noise. */
+function enemyDeath() {
+  const rng = mulberry32(0x4c19);
+  const duration = 0.72;
+  const samples = makeBuffer(duration);
+  const rumble = new Biquad(SAMPLE_RATE).setLowpass(420, 0.7);
+  let phase = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const freq = 230 * Math.exp(-t * 1.9) + 42;
+    phase += (TAU * freq) / SAMPLE_RATE;
+    const envelope = Math.exp(-t * 3.6) * Math.min(1, t / 0.02);
+    const tone = (Math.sin(phase) + 0.4 * Math.sin(phase * 1.5)) * 0.55;
+    const dust = rumble.process(rng() * 2 - 1) * 0.35 * Math.exp(-t * 2.2);
+    samples[i] = (tone + dust) * envelope;
+  }
+  return normalize(samples, 0.9);
+}
+
+/** Player hurt: a blunt body thud plus a short noise burst. */
+function playerHurt() {
+  const rng = mulberry32(0x2f83);
+  const duration = 0.3;
+  const samples = makeBuffer(duration);
+  const body = new Biquad(SAMPLE_RATE).setLowpass(380, 0.75);
+  const hit = new Biquad(SAMPLE_RATE).setBandpass(1200, 1.0);
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const noise = rng() * 2 - 1;
+    const thump = Math.sin(TAU * (78 - 22 * t) * t) * Math.exp(-t * 18) * 0.9;
+    const flesh = body.process(noise) * Math.exp(-t * 24) * 0.5;
+    const crack = hit.process(noise) * Math.exp(-t * 80) * 0.35;
+    samples[i] = thump + flesh + crack;
+  }
+  return normalize(samples, 0.92);
+}
+
+/** Player death: a slow descending tone over a fading rumble. */
+function playerDeath() {
+  const rng = mulberry32(0x71af);
+  const duration = 1.1;
+  const samples = makeBuffer(duration);
+  const rumble = new Biquad(SAMPLE_RATE).setLowpass(300, 0.7);
+  let phase = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const freq = 190 * Math.exp(-t * 2.4) + 38;
+    phase += (TAU * freq) / SAMPLE_RATE;
+    const envelope = Math.exp(-t * 2.6) * Math.min(1, t / 0.03);
+    const tone = (Math.sin(phase) + 0.35 * Math.sin(phase * 2.01)) * 0.5;
+    const dust = rumble.process(rng() * 2 - 1) * 0.3 * Math.exp(-t * 1.7);
+    samples[i] = (tone + dust) * envelope;
+  }
+  return normalize(samples, 0.9);
+}
+
 const SOUNDS = [
   {
     id: 'footstep_solid',
@@ -331,6 +433,46 @@ const SOUNDS = [
     loop: true,
     gain: 0.8,
     build: wind,
+  },
+  {
+    id: 'enemy_attack',
+    file: 'enemy_attack.wav',
+    label: 'Атака врага',
+    loop: false,
+    gain: 0.95,
+    build: enemyAttack,
+  },
+  {
+    id: 'enemy_hurt',
+    file: 'enemy_hurt.wav',
+    label: 'Ранение врага',
+    loop: false,
+    gain: 0.9,
+    build: enemyHurt,
+  },
+  {
+    id: 'enemy_death',
+    file: 'enemy_death.wav',
+    label: 'Смерть врага',
+    loop: false,
+    gain: 1,
+    build: enemyDeath,
+  },
+  {
+    id: 'player_hurt',
+    file: 'player_hurt.wav',
+    label: 'Ранение игрока',
+    loop: false,
+    gain: 1,
+    build: playerHurt,
+  },
+  {
+    id: 'player_death',
+    file: 'player_death.wav',
+    label: 'Смерть игрока',
+    loop: false,
+    gain: 1,
+    build: playerDeath,
   },
 ];
 

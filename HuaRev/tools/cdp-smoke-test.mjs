@@ -33,6 +33,30 @@ const LEVEL_WITH_EMITTER = {
   ],
 };
 
+// Enemy checks get their own copy too: the shared fixture is clicked around
+// during editor tests, and a spawn marker would steal those clicks.
+const LEVEL_WITH_ENEMY = {
+  ...MINIMAL_LEVEL,
+  enemies: [
+    {
+      id: 'enemy-test',
+      name: 'Тестовый враг',
+      type: 'sentry',
+      x: -3,
+      y: 0,
+      z: -3,
+      yaw: 0,
+      health: 100,
+      speed: 2.6,
+      damage: 9,
+      attackRange: 1.6,
+      attackCooldown: 1.1,
+      radius: 0.36,
+      height: 1.7,
+    },
+  ],
+};
+
 class Cdp {
   constructor(url) {
     this.ws = new WebSocket(url);
@@ -223,7 +247,9 @@ async function main() {
     loaded: window.__HUAREV__.soundPack?.loaded || 0,
     sounds: window.__HUAREV__.soundPack?.getSounds().map((sound) => sound.id) || [],
   }))()`);
-  check('sound pack loaded', soundPackInfo.loaded === 7, soundPackInfo);
+  check('sound pack loaded', soundPackInfo.loaded === 12
+    && ['enemy_attack', 'enemy_hurt', 'enemy_death', 'player_hurt', 'player_death']
+      .every((id) => soundPackInfo.sounds.includes(id)), soundPackInfo);
 
   const soundEvents = await getValue(`(() => {
     const app = window.__HUAREV__;
@@ -332,8 +358,11 @@ async function main() {
   }))()`);
   check('emitter cube visible in 3D editor', emitterGizmo.showEmitters === true && emitterGizmo.count === 1, emitterGizmo);
 
-  await getValue(`(() => window.__HUAREV__.camera.setPose([0, 1.6, 3], 0, 0))()`);
-  await delay(600);
+  await getValue(`(() => {
+    const app = window.__HUAREV__;
+    app.camera.setPose([0, 1.6, 3], 0, 0);
+    app.refreshTarget();
+  })()`);
   const emitterAim = await getValue(`(() => {
     const app = window.__HUAREV__;
     const target = app.target;
@@ -919,6 +948,205 @@ async function main() {
   check('NumpadEnter plan returns to game', planFromGame === 'topdown' && gameAgain === 'game', { planFromGame, gameAgain });
   await screenshot('game-mode');
 
+  // Enemy subsystem: level entity, editor placement/inspector, 3D targeting,
+  // chase/attack AI and player melee.
+  await getValue(`window.__HUAREV__.loadLevelData(${JSON.stringify(LEVEL_WITH_ENEMY)})`);
+  const enemyInfo = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    return {
+      enemies: app.level.enemies.map((enemy) => ({
+        id: enemy.id, type: enemy.type, x: enemy.x, y: enemy.y, z: enemy.z,
+        health: enemy.health, damage: enemy.damage,
+      })),
+      exported: JSON.parse(JSON.stringify(app.level.toJSON())).enemies,
+      managerEntries: app.enemyManager.entries.length,
+      drawEnemies: typeof app.renderer.drawEnemies,
+    };
+  })()`);
+  check('enemy parsed from level', enemyInfo.enemies.length === 1
+    && enemyInfo.enemies[0].id === 'enemy-test'
+    && enemyInfo.enemies[0].type === 'sentry', enemyInfo);
+  check('enemy round-trips through JSON', enemyInfo.exported.length === 1
+    && enemyInfo.exported[0].damage === 9
+    && enemyInfo.exported[0].radius === 0.36, enemyInfo);
+  check('enemy runtime and renderer are wired', enemyInfo.managerEntries === 1
+    && enemyInfo.drawEnemies === 'function', enemyInfo);
+
+  await getValue(`window.__HUAREV__.setMode('topdown', { requestPointerLock: false })`);
+  await delay(300);
+  const enemyPlacement = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    document.getElementById('tool-enemy').click();
+    const canvas = document.getElementById('editor-canvas');
+    const rect = canvas.getBoundingClientRect();
+    const screen = app.editor.worldToScreen(0, 0);
+    const options = {
+      clientX: rect.left + screen.x,
+      clientY: rect.top + screen.y,
+      button: 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      bubbles: true,
+    };
+    canvas.dispatchEvent(new PointerEvent('pointerdown', options));
+    canvas.dispatchEvent(new PointerEvent('pointerup', options));
+    return {
+      count: app.level.enemies.length,
+      tool: app.editor.tool,
+      selected: app.editor.selectedEnemyId,
+      panel: getComputedStyle(document.getElementById('enemy-inspector')).display,
+      created: app.level.enemies[app.level.enemies.length - 1]?.name || null,
+    };
+  })()`);
+  check('enemy tool places a spawn in the plan', enemyPlacement.count === 2
+    && enemyPlacement.tool === 'enemy' && enemyPlacement.selected !== null, enemyPlacement);
+  check('enemy inspector opens for the new spawn', enemyPlacement.panel === 'flex'
+    && typeof enemyPlacement.created === 'string', enemyPlacement);
+
+  const enemyInspector = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const input = document.getElementById('enemy-health-input');
+    input.value = '55';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    const enemy = app.level.getEnemyById(app.editor.selectedEnemyId);
+    document.getElementById('btn-delete-enemy').click();
+    return {
+      health: enemy?.health,
+      countAfterDelete: app.level.enemies.length,
+    };
+  })()`);
+  check('enemy inspector edits stats', enemyInspector.health === 55, enemyInspector);
+  check('enemy delete removes the spawn', enemyInspector.countAfterDelete === 1, enemyInspector);
+
+  await getValue(`window.__HUAREV__.setMode('editor3d', { requestPointerLock: false })`);
+  await getValue(`(() => {
+    const app = window.__HUAREV__;
+    app.camera.setPose([-3, 1.6, -1], 0, 0);
+    // The frame loop refreshes the crosshair target on a timer; a headless tab
+    // may throttle rAF, so refresh synchronously before reading.
+    app.refreshTarget();
+  })()`);
+  const enemyAim = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    const target = app.target;
+    return {
+      target: target ? {
+        kind: target.kind,
+        id: target.enemy?.id || null,
+        surface: target.surface || null,
+        label: target.label || null,
+        distance: target.distance,
+      } : null,
+      mode: app.mode,
+      camera: Array.from(app.camera.position),
+      yaw: app.camera.yaw,
+      enemies: app.level.enemies.map((enemy) => ({ id: enemy.id, x: enemy.x, y: enemy.y, z: enemy.z })),
+    };
+  })()`);
+  check('crosshair targets an enemy in the 3D editor', enemyAim.target?.kind === 'enemy'
+    && enemyAim.target.id === 'enemy-test', enemyAim);
+  await screenshot('enemy-editor');
+
+  const enemyChase = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    app.setMode('game', { requestPointerLock: false });
+    app.player.resetHealth();
+    app.enemyManager.reset();
+    const entry = app.enemyManager.entries[0];
+    entry.x = -1;
+    entry.z = -3;
+    entry.y = 0;
+    app.player.teleportEye([1, 1.62, -3], -Math.PI / 2, 0);
+    const before = Math.hypot(entry.x - app.player.feet[0], entry.z - app.player.feet[2]);
+    for (let i = 0; i < 90; i++) app.enemyManager.update(1 / 60);
+    const after = Math.hypot(entry.x - app.player.feet[0], entry.z - app.player.feet[2]);
+    return { before, after, health: app.player.health, moved: entry.x !== -1 };
+  })()`);
+  check('enemy chases the player', enemyChase.after < enemyChase.before - 0.05 && enemyChase.moved, enemyChase);
+  check('enemy damages the player in reach', enemyChase.health < 100, enemyChase);
+
+  const enemyAttack = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    app.player.resetHealth();
+    app.enemyManager.reset();
+    const entry = app.enemyManager.entries[0];
+    entry.x = 1.2;
+    entry.z = 0;
+    entry.y = 0;
+    entry.health = 100;
+    entry.dead = false;
+    entry.cooldown = 0;
+    app.player.teleportEye([0, 1.62, 0], Math.PI / 2, 0);
+    app.enemyManager.update(1 / 60);
+    return { health: app.player.health, cooldown: entry.cooldown };
+  })()`);
+  check('enemy attack lowers player health', enemyAttack.health < 100 && enemyAttack.cooldown > 1, enemyAttack);
+
+  const playerMelee = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    app.player.resetHealth();
+    app.enemyManager.reset();
+    const entry = app.enemyManager.entries[0];
+    entry.x = 1.2;
+    entry.z = 0;
+    entry.y = 0;
+    entry.health = 100;
+    entry.dead = false;
+    entry.cooldown = 999;
+    app.player.teleportEye([0, 1.62, 0], Math.PI / 2, 0);
+    const health = [];
+    for (let i = 0; i < 3; i++) {
+      app.enemyManager.playerAttackCooldown = 0;
+      app.playerAttack();
+      health.push(entry.health);
+    }
+    return { health, kills: app.enemyManager.kills, dead: entry.dead };
+  })()`);
+  check('player melee damages and kills an enemy', playerMelee.health[0] === 62
+    && playerMelee.health[1] === 24 && playerMelee.dead === true, playerMelee);
+  check('enemy kill counter increments', playerMelee.kills === 1, playerMelee);
+
+  const enemyHud = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    app.refreshVitals();
+    return {
+      health: document.getElementById('health-value').textContent,
+      status: document.getElementById('enemy-status').textContent,
+      overlay: document.getElementById('death-overlay').classList.contains('is-active'),
+    };
+  })()`);
+  check('HUD shows health and enemy status', enemyHud.health === '100'
+    && enemyHud.status.includes('УБИТО: 1') && enemyHud.overlay === false, enemyHud);
+
+  const playerDeath = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    app.player.resetHealth();
+    app.player.takeDamage(1000);
+    app.refreshVitals();
+    return {
+      dead: app.player.dead,
+      health: app.player.health,
+      overlay: document.getElementById('death-overlay').classList.contains('is-active'),
+      flash: document.getElementById('damage-flash').classList.contains('is-active'),
+      mode: app.mode,
+    };
+  })()`);
+  check('player death stops at zero health', playerDeath.dead === true
+    && playerDeath.health === 0, playerDeath);
+  check('death overlay appears', playerDeath.overlay === true
+    && playerDeath.mode === 'game', playerDeath);
+  const respawned = await getValue(`(() => {
+    const app = window.__HUAREV__;
+    app.respawnPlayer();
+    return {
+      dead: app.player.dead,
+      health: app.player.health,
+      kills: app.enemyManager.kills,
+    };
+  })()`);
+  check('respawn restores health and enemies', respawned.dead === false
+    && respawned.health === 100 && respawned.kills === 0, respawned);
+
   // Resize / scrollbar check.
   await client.send('Emulation.setDeviceMetricsOverride', {
     width: 1000, height: 650, deviceScaleFactor: 1, mobile: false,
@@ -957,6 +1185,16 @@ async function main() {
     portalWalk,
     planFromGame,
     gameAgain,
+    enemyInfo,
+    enemyPlacement,
+    enemyInspector,
+    enemyAim,
+    enemyChase,
+    enemyAttack,
+    playerMelee,
+    enemyHud,
+    playerDeath,
+    respawned,
     resized,
     consoleErrors,
     exceptions,

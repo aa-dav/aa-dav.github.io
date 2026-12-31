@@ -57,6 +57,57 @@ function rayBoxDistance(origin, direction, cx, cy, cz, half) {
   return Math.max(0, tMin);
 }
 
+function rayBoxExtentsDistance(origin, direction, center, half) {
+  const offset = [
+    origin[0] - center[0],
+    origin[1] - center[1],
+    origin[2] - center[2],
+  ];
+  let tMin = -Infinity;
+  let tMax = Infinity;
+  for (let axis = 0; axis < 3; axis++) {
+    const d = direction[axis];
+    if (Math.abs(d) < 1e-8) {
+      if (Math.abs(offset[axis]) > half[axis]) return null;
+      continue;
+    }
+    const inverse = 1 / d;
+    let t1 = (-half[axis] - offset[axis]) * inverse;
+    let t2 = (half[axis] - offset[axis]) * inverse;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    tMin = Math.max(tMin, t1);
+    tMax = Math.min(tMax, t2);
+    if (tMin > tMax) return null;
+  }
+  if (tMax < 0) return null;
+  return Math.max(0, tMin);
+}
+
+/** Ray vs the upright box that stands in for an enemy in the 3D editor. */
+export function raycastEnemies(level, origin, direction, maxDistance = 200) {
+  if (!Array.isArray(level.enemies) || level.enemies.length === 0) return null;
+  let best = null;
+  for (const enemy of level.enemies) {
+    const center = [enemy.x, enemy.y + enemy.height / 2, enemy.z];
+    const half = [enemy.radius + 0.06, enemy.height / 2, enemy.radius + 0.06];
+    const distance = rayBoxExtentsDistance(origin, direction, center, half);
+    if (distance === null || distance > maxDistance || distance <= HIT_EPSILON) continue;
+    if (!best || distance < best.distance) {
+      best = {
+        kind: 'enemy',
+        enemy,
+        distance,
+        point: [
+          origin[0] + direction[0] * distance,
+          origin[1] + direction[1] * distance,
+          origin[2] + direction[2] * distance,
+        ],
+      };
+    }
+  }
+  return best;
+}
+
 export function surfaceLabel(surface, edgeIndex = -1, part = 'main') {
   if (surface === 'floor') return 'ПОЛ';
   if (surface === 'ceiling') return 'ПОТОЛОК';

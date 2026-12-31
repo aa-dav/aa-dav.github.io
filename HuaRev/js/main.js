@@ -1,9 +1,10 @@
 import { FlyCamera } from './camera.js';
 import { LevelEditor } from './editor.js';
+import { EnemyManager } from './enemies.js';
 import { Input } from './input.js';
-import { Level, validateLevelData } from './level.js';
+import { ENEMY_TYPES, Level, validateLevelData } from './level.js';
 import { PlayerController } from './player.js';
-import { describeHit, raycastEmitters, raycastSurface } from './raycast.js';
+import { describeHit, raycastEmitters, raycastEnemies, raycastSurface } from './raycast.js';
 import { Renderer } from './renderer.js';
 import { loadTexturePack } from './textures.js';
 import { loadPanoramaPack } from './panoramas.js';
@@ -81,6 +82,11 @@ const dom = {
   culledPortals: document.getElementById('culled-portals'),
   queryDraws: document.getElementById('query-draws'),
   playerPos: document.getElementById('player-pos'),
+  healthValue: document.getElementById('health-value'),
+  healthFill: document.getElementById('health-fill'),
+  enemyStatus: document.getElementById('enemy-status'),
+  damageFlash: document.getElementById('damage-flash'),
+  deathOverlay: document.getElementById('death-overlay'),
 };
 
 const state = {
@@ -94,6 +100,8 @@ const state = {
   level: null,
   camera: null,
   player: null,
+  enemyManager: null,
+  deathTimer: 0,
   renderer: null,
   editor: null,
   sectionEditor: null,
@@ -389,7 +397,7 @@ async function boot() {
       setBootProgress(percent, `ЗАГРУЗКА ПАНОРАМ ${done}/${total} · ${String(id).toUpperCase()}`);
     });
 
-    setBootProgress(58, 'ЗАГРУЗКА ЗВУКОВ 0/7...');
+    setBootProgress(58, 'ЗАГРУЗКА ЗВУКОВ 0/12...');
     try {
       state.soundPack = await loadSoundPack(SOUND_PATH, (done, total, id) => {
         const percent = 58 + (done / total) * 4;
@@ -625,6 +633,11 @@ function setMode(mode, { requestPointerLock = true } = {}) {
 
   state.mode = mode;
   if (mode === 'game') {
+    if (previousMode !== 'game') {
+      state.player.resetHealth();
+      state.enemyManager?.reset();
+      state.deathTimer = 0;
+    }
     if (previousMode === 'editor3d') {
       state.player.placeAtCamera(state.camera);
     } else {
@@ -684,12 +697,12 @@ function updateModeUi() {
     if (mode === 'game') {
       dom.bottomHints.innerHTML = `
         <div><b>W A S D</b> — движение &nbsp; <b>ПРОБЕЛ</b> — прыжок &nbsp; <b>SHIFT</b> — бег</div>
-        <div><b>МЫШЬ</b> — обзор &nbsp; <b>ESC</b> — освободить мышь</div>
+        <div><b>ЛКМ</b> — удар &nbsp; <b>МЫШЬ</b> — обзор &nbsp; <b>ESC</b> — освободить мышь</div>
         <div><span class="accent">F4</span> — 3D-редактор &nbsp; <span class="accent">NUM ENTER</span> — план &nbsp; <span class="accent">F</span> — полный экран</div>`;
     } else if (mode === 'editor3d') {
       dom.bottomHints.innerHTML = `
         <div><b>W A S D</b> — полёт &nbsp; <b>ПРОБЕЛ / C</b> — вверх / вниз &nbsp; <b>SHIFT</b> — ускорение</div>
-        <div><b>T</b> — текстура под прицелом &nbsp; <b>PGUP / PGDN</b> — высота пола / потолка</div>
+        <div><b>T</b> — текстура под прицелом &nbsp; <b>PGUP / PGDN</b> — высота пола / потолка / врага</div>
         <div><span class="accent">F4</span> — игра &nbsp; <span class="accent">NUM ENTER</span> — план &nbsp; <span class="accent">F</span> — полный экран</div>`;
     }
   }
@@ -752,7 +765,22 @@ function handlePlayerSound(kind, details = {}) {
       volume: volume * 0.9,
       rate: 0.97 + Math.random() * 0.06,
     });
+  } else if (kind === 'hurt') {
+    pack.play('player_hurt', {
+      volume: volume * 0.9,
+      rate: 0.95 + Math.random() * 0.08,
+    });
+  } else if (kind === 'death') {
+    pack.play('player_death', { volume: 1, rate: 1 });
   }
+}
+
+function handleEnemySound(kind, details = {}) {
+  const pack = state.soundPack;
+  if (!pack || state.mode !== 'game') return;
+  const volume = Number.isFinite(details.volume) ? details.volume : 1;
+  const rate = Number.isFinite(details.rate) ? details.rate : 1;
+  pack.play(kind, { volume, rate });
 }
 
 function handleTexturePickerOpen() {
@@ -832,6 +860,10 @@ function applyBrush() {
     showToast('У ИЗЛУЧАТЕЛЯ ЗВУКА НЕТ ТЕКСТУРЫ');
     return;
   }
+  if (hit?.kind === 'enemy') {
+    showToast('У ВРАГА НЕТ ТЕКСТУРЫ');
+    return;
+  }
   if (!hit?.material) {
     showToast('НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ');
     return;
@@ -857,6 +889,10 @@ function openTextureEditor() {
     showToast('У ИЗЛУЧАТЕЛЯ ЗВУКА НЕТ ТЕКСТУРЫ');
     return;
   }
+  if (hit?.kind === 'enemy') {
+    showToast('У ВРАГА НЕТ ТЕКСТУРЫ');
+    return;
+  }
   if (!hit) {
     showToast('НЕТ ПОВЕРХНОСТИ ПОД ПРИЦЕЛОМ');
     return;
@@ -867,15 +903,18 @@ function openTextureEditor() {
   }
 }
 
-/** Nearest editor target: a sound-emitter cube in front of any surface. */
+/** Nearest editor target: an enemy, a sound-emitter cube or a surface. */
 function getTargetHit() {
   const direction = state.camera.getForward(CAMERA_FORWARD);
-  const surface = raycastSurface(state.level, state.camera.position, direction, 160);
-  const emitterHit = raycastEmitters(state.level, state.camera.position, direction, 160);
-  if (emitterHit && (!surface || emitterHit.distance < surface.distance - 0.08)) {
-    return emitterHit;
-  }
-  return surface;
+  const origin = state.camera.position;
+  const surface = raycastSurface(state.level, origin, direction, 160);
+  let best = surface;
+  const consider = (hit, tolerance = 0.08) => {
+    if (hit && (!best || hit.distance < best.distance - tolerance)) best = hit;
+  };
+  consider(raycastEmitters(state.level, origin, direction, 160));
+  consider(raycastEnemies(state.level, origin, direction, 160));
+  return best;
 }
 
 function movePlayerToTopdown(x, z) {
@@ -1052,11 +1091,15 @@ function adjustTargetHeight(delta, fine = false) {
   if (state.mode !== 'editor3d') return;
   const hit = getTargetHit();
   if (!hit) {
-    showToast('НАВЕДИТЕСЬ НА СТЕНУ, ПОЛ, ПОТОЛОК, ТЕЛО ИЛИ ИЗЛУЧАТЕЛЬ');
+    showToast('НАВЕДИТЕСЬ НА СТЕНУ, ПОЛ, ПОТОЛОК, ТЕЛО, ИЗЛУЧАТЕЛЬ ИЛИ ВРАГА');
     return;
   }
   if (hit.kind === 'emitter') {
     adjustEmitterHeight(hit.emitter, delta, fine);
+    return;
+  }
+  if (hit.kind === 'enemy') {
+    adjustEnemyHeight(hit.enemy, delta, fine);
     return;
   }
   const sector = state.level.sectors[hit.sectorIndex];
@@ -1103,6 +1146,25 @@ function adjustEmitterHeight(emitter, delta, fine = false) {
   showToast(`ИЗЛУЧАТЕЛЬ ${emitter.name.toUpperCase()} · ВЫСОТА ${emitter.y.toFixed(2)} М`);
 }
 
+function adjustEnemyHeight(enemy, delta, fine = false) {
+  const sectorIndex = state.level.findSectorIndexAt(enemy.x, enemy.z);
+  const sector = state.level.sectors[sectorIndex];
+  if (!sector) return;
+  const step = fine ? 0.5 / 8 : 0.25;
+  const min = sector.floorHeight;
+  const max = Math.max(min, sector.ceilingHeight - enemy.height);
+  const next = Math.max(min, Math.min(max, enemy.y + Math.sign(delta) * step));
+  if (Math.abs(next - enemy.y) < 1e-6) {
+    showToast('ВРАГ УПИРАЕТСЯ В ПОЛ ИЛИ ПОТОЛОК');
+    return;
+  }
+  enemy.y = Math.round(next * 1000) / 1000;
+  state.editor?.refreshEnemyInspector();
+  updateTargetInfo(true);
+  recordHistory(`enemy-height:${enemy.id}`);
+  showToast(`ВРАГ ${enemy.name.toUpperCase()} · ВЫСОТА ${enemy.y.toFixed(2)} М`);
+}
+
 function updateTargetInfo(force = false) {
   if (!dom.targetInfo) return;
   if (state.mode !== 'editor3d') {
@@ -1116,6 +1178,10 @@ function updateTargetInfo(force = false) {
     const emitter = hit.emitter;
     const soundLabel = state.soundPack?.labelFor(emitter.sound) || emitter.sound;
     dom.targetInfo.innerHTML = `ЦЕЛЬ: <b>ИЗЛУЧАТЕЛЬ «${emitter.name.toUpperCase()}»</b> · ${soundLabel.toUpperCase()} · Y ${emitter.y.toFixed(2)} М · PGUP/PGDN — ВЫСОТА · ALT — ТОЧНО`;
+  } else if (hit?.kind === 'enemy') {
+    const enemy = hit.enemy;
+    const typeLabel = ENEMY_TYPES[enemy.type]?.label || enemy.type;
+    dom.targetInfo.innerHTML = `ЦЕЛЬ: <b>ВРАГ «${enemy.name.toUpperCase()}»</b> · ${typeLabel.toUpperCase()} · HP ${Math.round(enemy.health)} · УРОН ${Math.round(enemy.damage)} · PGUP/PGDN — ВЫСОТА`;
   } else if (hit) {
     dom.targetInfo.innerHTML = hit.surface === 'polyhedron'
       ? `ЦЕЛЬ: <b>${describeHit(hit)}</b> · T — ТЕКСТУРА · F — КИСТЬ · PGUP/PGDN — ВЫСОТА/СДВИГ · ALT — ТОЧНО`
@@ -1232,6 +1298,9 @@ function installLevelData(data) {
   state.editor.setLevel(state.level);
   state.player = new PlayerController(state.level, state.camera);
   state.player.onSound = handlePlayerSound;
+  state.enemyManager = new EnemyManager(state.level, state.player);
+  state.enemyManager.onSound = handleEnemySound;
+  state.deathTimer = 0;
   state.soundPack?.syncEmitters(state.level.emitters);
   state.renderer.buildLevel(state.level);
   state.activeSectorIndex = 0;
@@ -1287,6 +1356,39 @@ function resize() {
   state.editor?.resize();
 }
 
+function updateVitals() {
+  const player = state.player;
+  if (!player) return;
+  const health = Math.max(0, Math.round(player.health));
+  if (dom.healthValue) dom.healthValue.textContent = String(health);
+  if (dom.healthFill) {
+    const ratio = player.maxHealth > 0 ? health / player.maxHealth : 0;
+    dom.healthFill.style.width = `${Math.round(ratio * 1000) / 10}%`;
+    dom.healthFill.classList.toggle('is-low', ratio <= 0.3);
+  }
+  if (dom.enemyStatus && state.enemyManager) {
+    dom.enemyStatus.textContent = `ВРАГОВ: ${state.enemyManager.livingCount} · УБИТО: ${state.enemyManager.kills}`;
+  }
+  if (dom.damageFlash) dom.damageFlash.classList.toggle('is-active', player.hurtTimer > 0);
+  if (dom.deathOverlay) dom.deathOverlay.classList.toggle('is-active', player.dead);
+}
+
+function handlePlayerAttack() {
+  if (!state.enemyManager || !state.player || state.player.dead) return;
+  state.enemyManager.playerAttack(state.camera);
+}
+
+function respawnPlayer() {
+  if (!state.player) return;
+  state.player.spawnFromLevel();
+  state.player.resetHealth();
+  state.enemyManager?.reset();
+  state.input?.clearMouse();
+  state.deathTimer = 0;
+  showToast('ВОЗРОЖДЕНИЕ');
+  updateVitals();
+}
+
 function updateHud(force = false) {
   if (!state.level) return;
   const camera = state.camera;
@@ -1340,12 +1442,27 @@ function frame(timestamp) {
 
   if (state.mode === 'game') {
     state.player.update(dt, state.input);
+    state.enemyManager?.update(dt);
+    if (state.input.consumeClick()) handlePlayerAttack();
+    if (state.player.dead) {
+      state.deathTimer += dt;
+      if (state.deathTimer >= 2.2) respawnPlayer();
+    } else {
+      state.deathTimer = 0;
+    }
     const currentIndex = state.level.findSectorIndexAt(
       state.camera.position[0],
       state.camera.position[2],
     );
     if (currentIndex >= 0) state.activeSectorIndex = currentIndex;
-    state.renderer.render(state.camera, state.level, state.activeSectorIndex, state.time);
+    state.renderer.render(
+      state.camera,
+      state.level,
+      state.activeSectorIndex,
+      state.time,
+      state.enemyManager?.entries || null,
+    );
+    updateVitals();
     updatePerformance(dt);
   } else if (state.mode === 'editor3d') {
     if (!state.textureEditor.isOpen()) {
@@ -1392,6 +1509,7 @@ window.__HUAREV__ = {
   get levelEntries() { return state.levelEntries; },
   get camera() { return state.camera; },
   get player() { return state.player; },
+  get enemyManager() { return state.enemyManager; },
   get renderer() { return state.renderer; },
   get editor() { return state.editor; },
   get textureEditor() { return state.textureEditor; },
@@ -1422,6 +1540,10 @@ window.__HUAREV__ = {
   redo: redoHistory,
   applyBrush,
   movePlayerToTopdown,
+  playerAttack: handlePlayerAttack,
+  respawnPlayer,
+  refreshVitals: updateVitals,
+  refreshTarget: () => updateTargetInfo(true),
 };
 
 boot();

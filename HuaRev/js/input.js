@@ -12,6 +12,7 @@ export class Input {
     this.mouseDY = 0;
     this.locked = false;
     this.mode = 'game';
+    this.clicked = false;
     this.onKeyDown = null;
     this.onLockChange = null;
 
@@ -37,6 +38,7 @@ export class Input {
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.pressed.clear();
+      this.clicked = false;
     });
 
     document.addEventListener('mousemove', (event) => {
@@ -58,7 +60,12 @@ export class Input {
     });
 
     this.canvas.addEventListener('mousedown', (event) => {
-      if (event.button !== 0 || !this.canCapturePointer() || this.locked) return;
+      if (event.button !== 0 || !this.canCapturePointer()) return;
+      if (this.locked) {
+        this.clicked = true;
+        event.preventDefault();
+        return;
+      }
       event.preventDefault();
       this.requestLock();
     });
@@ -74,6 +81,7 @@ export class Input {
     this.mode = mode;
     this.clearMouse();
     this.clearPressed();
+    this.clicked = false;
     if (!this.canCapturePointer()) this.exitLock();
   }
 
@@ -84,6 +92,12 @@ export class Input {
   consumePressed(code) {
     if (!this.pressed.has(code)) return false;
     this.pressed.delete(code);
+    return true;
+  }
+
+  consumeClick() {
+    if (!this.clicked) return false;
+    this.clicked = false;
     return true;
   }
 

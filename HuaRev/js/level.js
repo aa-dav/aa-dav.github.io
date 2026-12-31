@@ -247,6 +247,96 @@ function normalizeEmitters(rawList) {
   return emitters;
 }
 
+/**
+ * Enemy archetypes. The editor exposes the labels and the game reads the
+ * defaults when a level omits an optional stat. Every value can be overridden
+ * per enemy in the level JSON and in the inspector.
+ */
+export const ENEMY_TYPES = {
+  sentry: {
+    label: 'Часовой',
+    health: 100,
+    speed: 2.6,
+    damage: 9,
+    attackRange: 1.6,
+    attackCooldown: 1.1,
+    radius: 0.36,
+    height: 1.7,
+    color: [0.86, 0.34, 0.24],
+  },
+  brute: {
+    label: 'Громила',
+    health: 190,
+    speed: 1.8,
+    damage: 18,
+    attackRange: 1.9,
+    attackCooldown: 1.7,
+    radius: 0.52,
+    height: 2.0,
+    color: [0.72, 0.24, 0.18],
+  },
+  stalker: {
+    label: 'Сталкер',
+    health: 70,
+    speed: 3.4,
+    damage: 7,
+    attackRange: 1.4,
+    attackCooldown: 0.8,
+    radius: 0.3,
+    height: 1.5,
+    color: [0.92, 0.52, 0.16],
+  },
+};
+
+export const ENEMY_TYPE_IDS = Object.keys(ENEMY_TYPES);
+
+/**
+ * An enemy spawn point. `y` is the feet height (usually the sector floor);
+ * the runtime manager snaps it to the actual support surface. All combat stats
+ * are stored on the spawn so the editor can tune them without code changes.
+ */
+export function normalizeEnemy(raw, index = 0) {
+  if (!raw || typeof raw !== 'object') return null;
+  const x = Number(raw.x);
+  const z = Number(raw.z);
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const type = ENEMY_TYPES[raw.type] ? raw.type : 'sentry';
+  const defaults = ENEMY_TYPES[type];
+  const finite = (value, fallback) => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+  const y = finite(raw.y, 0);
+  const yaw = finite(raw.yaw, 0);
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : `enemy-${index + 1}`,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : `Враг ${index + 1}`,
+    type,
+    x,
+    y,
+    z,
+    yaw,
+    health: clamp(finite(raw.health, defaults.health), 1, 100000),
+    speed: clamp(finite(raw.speed, defaults.speed), 0.1, 20),
+    damage: clamp(finite(raw.damage, defaults.damage), 0, 1000),
+    attackRange: clamp(finite(raw.attackRange, defaults.attackRange), 0.2, 20),
+    attackCooldown: clamp(finite(raw.attackCooldown, defaults.attackCooldown), 0.05, 30),
+    radius: clamp(finite(raw.radius, defaults.radius), 0.1, 3),
+    height: clamp(finite(raw.height, defaults.height), 0.4, 8),
+  };
+}
+
+function normalizeEnemies(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const usedIds = new Set();
+  const enemies = [];
+  rawList.forEach((raw, index) => {
+    const enemy = normalizeEnemy(raw, index);
+    if (!enemy) return;
+    while (usedIds.has(enemy.id)) enemy.id = `${enemy.id}-${index + 1}`;
+    usedIds.add(enemy.id);
+    enemies.push(enemy);
+  });
+  return enemies;
+}
+
 export function normalizePolyhedron(raw, sector, index = 0) {
   if (!raw || typeof raw !== 'object') return null;
   let type = String(raw.type || 'prism');
@@ -428,6 +518,7 @@ export class Level {
       pitch: Number.isFinite(data.player?.pitch) ? Number(data.player.pitch) : 0,
     };
     this.emitters = normalizeEmitters(data.emitters);
+    this.enemies = normalizeEnemies(data.enemies);
 
     this.sectors = [];
     const usedIds = new Set();
@@ -988,6 +1079,49 @@ export class Level {
     return true;
   }
 
+  getEnemyById(id) {
+    return this.enemies.find((enemy) => enemy.id === id) || null;
+  }
+
+  nextEnemyId() {
+    const used = new Set(this.enemies.map((enemy) => enemy.id));
+    let index = this.enemies.length + 1;
+    let id = `enemy-${index}`;
+    while (used.has(id)) {
+      index += 1;
+      id = `enemy-${index}`;
+    }
+    return id;
+  }
+
+  createEnemy(options = {}) {
+    const usedNames = new Set(this.enemies.map((enemy) => enemy.name));
+    let nameIndex = this.enemies.length + 1;
+    let name = `Враг ${nameIndex}`;
+    while (usedNames.has(name)) {
+      nameIndex += 1;
+      name = `Враг ${nameIndex}`;
+    }
+    const type = ENEMY_TYPES[options.type] ? options.type : 'sentry';
+    const enemy = normalizeEnemy({
+      ...ENEMY_TYPES[type],
+      ...options,
+      type,
+      id: this.nextEnemyId(),
+      name: options.name || name,
+    }, this.enemies.length);
+    if (!enemy) throw new Error('Врагу нужны координаты X и Z.');
+    this.enemies.push(enemy);
+    return enemy;
+  }
+
+  removeEnemyById(id) {
+    const index = this.enemies.findIndex((enemy) => enemy.id === id);
+    if (index < 0) return false;
+    this.enemies.splice(index, 1);
+    return true;
+  }
+
   removeSectorById(id) {
     return this.removeSectorsByIds([id]);
   }
@@ -1250,6 +1384,22 @@ export class Level {
         radius: Math.round(emitter.radius * 1000) / 1000,
         volume: emitter.volume,
       })),
+      enemies: this.enemies.map((enemy) => ({
+        id: enemy.id,
+        name: enemy.name,
+        type: enemy.type,
+        x: Math.round(enemy.x * 1000) / 1000,
+        y: Math.round(enemy.y * 1000) / 1000,
+        z: Math.round(enemy.z * 1000) / 1000,
+        yaw: Math.round(enemy.yaw * 1000) / 1000,
+        health: Math.round(enemy.health * 1000) / 1000,
+        speed: Math.round(enemy.speed * 1000) / 1000,
+        damage: Math.round(enemy.damage * 1000) / 1000,
+        attackRange: Math.round(enemy.attackRange * 1000) / 1000,
+        attackCooldown: Math.round(enemy.attackCooldown * 1000) / 1000,
+        radius: Math.round(enemy.radius * 1000) / 1000,
+        height: Math.round(enemy.height * 1000) / 1000,
+      })),
     };
   }
 }
@@ -1304,6 +1454,23 @@ export function validateLevelData(data) {
       }
       if (emitter.sound !== undefined && typeof emitter.sound !== 'string') {
         return `Излучатель ${emitter.id || '?'}: поле sound должно быть строкой.`;
+      }
+    }
+  }
+  if (data.enemies !== undefined) {
+    if (!Array.isArray(data.enemies)) return 'Поле enemies должно быть массивом.';
+    for (const enemy of data.enemies) {
+      if (!enemy || typeof enemy !== 'object') return 'Враг должен быть объектом.';
+      if (!Number.isFinite(Number(enemy.x)) || !Number.isFinite(Number(enemy.z))) {
+        return `Враг ${enemy.id || '?'}: нужны числовые координаты x и z.`;
+      }
+      if (enemy.type !== undefined && typeof enemy.type !== 'string') {
+        return `Враг ${enemy.id || '?'}: поле type должно быть строкой.`;
+      }
+      for (const field of ['y', 'yaw', 'health', 'speed', 'damage', 'attackRange', 'attackCooldown', 'radius', 'height']) {
+        if (enemy[field] !== undefined && !Number.isFinite(Number(enemy[field]))) {
+          return `Враг ${enemy.id || '?'}: поле ${field} должно быть числом.`;
+        }
       }
     }
   }

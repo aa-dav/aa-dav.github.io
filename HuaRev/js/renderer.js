@@ -1,4 +1,5 @@
 import { mat4 } from './math.js';
+import { ENEMY_TYPES } from './level.js';
 import {
   FLOATS_PER_VERTEX,
   buildPortalQuad,
@@ -143,7 +144,7 @@ layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
 uniform mat4 u_view_proj;
 uniform vec3 u_offset;
-uniform float u_scale;
+uniform vec3 u_scale;
 out vec3 v_normal;
 void main() {
   v_normal = a_normal;
@@ -484,11 +485,99 @@ export class Renderer {
     gl.useProgram(this.emitterProgram);
     gl.uniformMatrix4fv(this.emitterUniforms.u_view_proj, false, camera.viewProjectionMatrix);
     gl.uniform3f(this.emitterUniforms.u_color, 0.72, 0.42, 1.0);
-    gl.uniform1f(this.emitterUniforms.u_scale, 0.62);
+    gl.uniform3f(this.emitterUniforms.u_scale, 0.62, 0.62, 0.62);
     gl.bindVertexArray(this.emitterCube.vao);
     for (const emitter of emitters) {
       gl.uniform3f(this.emitterUniforms.u_offset, emitter.x, emitter.y, emitter.z);
       gl.drawArrays(gl.TRIANGLES, 0, this.emitterCube.count);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  /**
+   * Enemy bodies are assembled from a handful of boxes through the same small
+   * lit-cube program as the emitter gizmo. `entries` are runtime enemy records
+   * from EnemyManager; in the 3D editor the caller passes authored spawns, so
+   * placement is visible without starting the game.
+   */
+  drawEnemies(entries, camera, timeSeconds = 0) {
+    if (!this.emitterCube || !Array.isArray(entries) || entries.length === 0) return;
+    const gl = this.gl;
+    gl.useProgram(this.emitterProgram);
+    gl.uniformMatrix4fv(this.emitterUniforms.u_view_proj, false, camera.viewProjectionMatrix);
+    gl.bindVertexArray(this.emitterCube.vao);
+    for (const entry of entries) {
+      if (!entry || entry.dead) continue;
+      const spawn = entry.spawn || entry;
+      const type = ENEMY_TYPES[spawn.type] || ENEMY_TYPES.sentry;
+      const base = type.color;
+      const hurt = entry.hurt || 0;
+      const attack = entry.attack || 0;
+      const flash = Math.max(hurt, attack * 0.7);
+      const bodyColor = [
+        base[0] + (1 - base[0]) * flash,
+        base[1] + (1 - base[1]) * flash * 0.9,
+        base[2] + (1 - base[2]) * flash * 0.8,
+      ];
+      const headColor = [
+        bodyColor[0] * 0.78,
+        bodyColor[1] * 0.78,
+        bodyColor[2] * 0.78,
+      ];
+      const yaw = entry.yaw || 0;
+      const forwardX = Math.sin(yaw);
+      const forwardZ = -Math.cos(yaw);
+      const rightX = Math.cos(yaw);
+      const rightZ = Math.sin(yaw);
+      const lunge = attack * 0.2;
+      const bob = Math.sin(timeSeconds * 6.2 + (entry.phase || 0)) * 0.025;
+      const x = entry.x + forwardX * lunge;
+      const z = entry.z + forwardZ * lunge;
+      const feet = entry.y;
+      const radius = spawn.radius;
+      const height = spawn.height;
+
+      const cube = (cx, cy, cz, sx, sy, sz, color) => {
+        gl.uniform3f(this.emitterUniforms.u_offset, cx, cy, cz);
+        gl.uniform3f(this.emitterUniforms.u_scale, sx, sy, sz);
+        gl.uniform3f(this.emitterUniforms.u_color, color[0], color[1], color[2]);
+        gl.drawArrays(gl.TRIANGLES, 0, this.emitterCube.count);
+      };
+
+      cube(
+        x,
+        feet + height * 0.38 + bob,
+        z,
+        radius * 1.5,
+        height * 0.56,
+        radius * 1.5,
+        bodyColor,
+      );
+      cube(
+        x,
+        feet + height * 0.8 + bob,
+        z,
+        radius * 1.02,
+        height * 0.28,
+        radius * 1.02,
+        headColor,
+      );
+
+      const eyeY = feet + height * 0.82 + bob;
+      const eyeForward = radius * 0.56;
+      const eyeSide = radius * 0.34;
+      const eyeColor = attack > 0.05 ? [1.0, 0.92, 0.55] : [1.0, 0.32, 0.12];
+      for (const side of [-1, 1]) {
+        cube(
+          x + forwardX * eyeForward + rightX * eyeSide * side,
+          eyeY,
+          z + forwardZ * eyeForward + rightZ * eyeSide * side,
+          radius * 0.2,
+          height * 0.075,
+          radius * 0.2,
+          eyeColor,
+        );
+      }
     }
     gl.bindVertexArray(null);
   }
@@ -622,7 +711,7 @@ export class Renderer {
     return this.stats;
   }
 
-  render(camera, level, activeSectorIndex, timeSeconds = 0) {
+  render(camera, level, activeSectorIndex, timeSeconds = 0, enemyEntries = null) {
     const gl = this.gl;
     if (this.contextLost) return;
     this.stats = {
@@ -777,6 +866,26 @@ export class Renderer {
       gl.colorMask(true, true, true, true);
       gl.depthMask(true);
       this.drawEmitters(level, camera);
+    }
+
+    if (Array.isArray(level.enemies) && level.enemies.length > 0) {
+      gl.disable(gl.STENCIL_TEST);
+      gl.enable(gl.DEPTH_TEST);
+      gl.colorMask(true, true, true, true);
+      gl.depthMask(true);
+      const entries = enemyEntries || level.enemies.map((spawn) => ({
+        spawn,
+        x: spawn.x,
+        y: spawn.y,
+        z: spawn.z,
+        yaw: spawn.yaw,
+        health: spawn.health,
+        hurt: 0,
+        attack: 0,
+        dead: false,
+        phase: 0,
+      }));
+      this.drawEnemies(entries, camera, timeSeconds);
     }
 
     if (renderBias) {

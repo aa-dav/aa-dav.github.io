@@ -1,5 +1,12 @@
 import { clamp, distanceToSegmentSquared, pointInPolygon, polygonSignedArea } from './math.js';
-import { cloneMaterial, defaultProfileSection, edgeKey, isConvexPolygon } from './level.js';
+import {
+  ENEMY_TYPE_IDS,
+  ENEMY_TYPES,
+  cloneMaterial,
+  defaultProfileSection,
+  edgeKey,
+  isConvexPolygon,
+} from './level.js';
 
 const NODE_HIT_RADIUS = 10;
 const MIN_ZOOM = 4;
@@ -61,6 +68,7 @@ export class LevelEditor {
     this.selectedSectors = new Set();
     this.selectedPolyhedra = new Set();
     this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     this.hover = null;
     this.pan = { x: 0, z: 0 };
     this.zoom = 36;
@@ -71,6 +79,7 @@ export class LevelEditor {
     this.drag = null;
     this.bodyDrag = null;
     this.emitterDrag = null;
+    this.enemyDrag = null;
     this.panDrag = null;
     this.marquee = null;
     this.draftPolygon = [];
@@ -135,6 +144,19 @@ export class LevelEditor {
       emitterRadius: document.getElementById('emitter-radius-input'),
       emitterVolume: document.getElementById('emitter-volume-input'),
       emitterDelete: document.getElementById('btn-delete-emitter'),
+      enemyTool: document.getElementById('tool-enemy'),
+      enemyInspector: document.getElementById('enemy-inspector'),
+      enemySummary: document.getElementById('enemy-summary'),
+      enemyName: document.getElementById('enemy-name-input'),
+      enemyType: document.getElementById('enemy-type-input'),
+      enemyHealth: document.getElementById('enemy-health-input'),
+      enemySpeed: document.getElementById('enemy-speed-input'),
+      enemyDamage: document.getElementById('enemy-damage-input'),
+      enemyRange: document.getElementById('enemy-range-input'),
+      enemyCooldown: document.getElementById('enemy-cooldown-input'),
+      enemyRadius: document.getElementById('enemy-radius-input'),
+      enemyHeight: document.getElementById('enemy-height-input'),
+      enemyDelete: document.getElementById('btn-delete-enemy'),
       summary: document.getElementById('inspector-summary'),
       coords: document.getElementById('editor-coords'),
       status: document.getElementById('editor-status'),
@@ -263,6 +285,7 @@ export class LevelEditor {
     this.selectedSectors.clear();
     this.selectedPolyhedra.clear();
     this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     this.selection = null;
   }
 
@@ -279,6 +302,7 @@ export class LevelEditor {
     this.selectedSectors.clear();
     this.selectedPolyhedra.clear();
     this.selectedEmitterId = emitter.id;
+    this.selectedEnemyId = null;
     this.selection = null;
     this.syncSelectionSnapshot();
     this.refreshInspector();
@@ -358,9 +382,116 @@ export class LevelEditor {
     if (!emitter) return;
     this.level.removeEmitterById(emitter.id);
     this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     this.refreshInspector();
     this.markEmitterModified('ИЗЛУЧАТЕЛЬ УДАЛЁН', 'emitter-delete');
     this.setStatus('ИЗЛУЧАТЕЛЬ УДАЛЁН');
+  }
+
+  getSelectedEnemy() {
+    if (!this.selectedEnemyId) return null;
+    return this.level.getEnemyById(this.selectedEnemyId);
+  }
+
+  selectEnemy(enemyId) {
+    const enemy = this.level.getEnemyById(enemyId);
+    if (!enemy) return;
+    this.selectedVertices.clear();
+    this.selectedSolidPoints.clear();
+    this.selectedSectors.clear();
+    this.selectedPolyhedra.clear();
+    this.selectedEmitterId = null;
+    this.selectedEnemyId = enemy.id;
+    this.selection = null;
+    this.syncSelectionSnapshot();
+    this.refreshInspector();
+    this.setStatus(`ВРАГ ВЫБРАН · ${enemy.name.toUpperCase()}`);
+  }
+
+  createEnemyAt(x, z) {
+    const sectorIndex = this.level.findSectorIndexAt(x, z);
+    if (sectorIndex < 0) {
+      this.setStatus('ВРАГ СТАВИТСЯ ВНУТРИ КОМНАТЫ');
+      return null;
+    }
+    const sector = this.level.sectors[sectorIndex];
+    const type = ENEMY_TYPES[this.dom.enemyType?.value] ? this.dom.enemyType.value : 'sentry';
+    const enemy = this.level.createEnemy({
+      x: snap(x),
+      z: snap(z),
+      y: sector.floorHeight,
+      type,
+    });
+    this.selectEnemy(enemy.id);
+    this.markEnemyModified('ВРАГ СОЗДАН', 'enemy-create');
+    this.setStatus(`ВРАГ ДОБАВЛЕН · ${enemy.name.toUpperCase()}`);
+    return enemy;
+  }
+
+  applyEnemyFields() {
+    const enemy = this.getSelectedEnemy();
+    if (!enemy) return;
+    const name = this.dom.enemyName?.value.trim();
+    if (name) enemy.name = name.slice(0, 64);
+    if (ENEMY_TYPES[this.dom.enemyType?.value]) enemy.type = this.dom.enemyType.value;
+    const applyNumber = (input, key, min, max) => {
+      const value = Number(input?.value);
+      if (Number.isFinite(value)) enemy[key] = clamp(value, min, max);
+    };
+    applyNumber(this.dom.enemyHealth, 'health', 1, 100000);
+    applyNumber(this.dom.enemySpeed, 'speed', 0.1, 20);
+    applyNumber(this.dom.enemyDamage, 'damage', 0, 1000);
+    applyNumber(this.dom.enemyRange, 'attackRange', 0.2, 20);
+    applyNumber(this.dom.enemyCooldown, 'attackCooldown', 0.05, 30);
+    applyNumber(this.dom.enemyRadius, 'radius', 0.1, 3);
+    applyNumber(this.dom.enemyHeight, 'height', 0.4, 8);
+    this.refreshEnemyInspector();
+    this.markEnemyModified('ВРАГ ИЗМЕНЁН', 'enemy-fields');
+  }
+
+  refreshEnemyInspector() {
+    const enemy = this.getSelectedEnemy();
+    const panel = this.dom.enemyInspector;
+    if (!panel) return;
+    if (!enemy) {
+      panel.style.display = 'none';
+      return;
+    }
+    panel.style.display = 'flex';
+    if (this.dom.enemySummary) {
+      const typeLabel = ENEMY_TYPES[enemy.type]?.label || enemy.type;
+      this.dom.enemySummary.textContent = `X ${enemy.x.toFixed(2)} · Z ${enemy.z.toFixed(2)} · ${typeLabel.toUpperCase()} · HP ${Math.round(enemy.health)}`;
+    }
+    if (this.dom.enemyName && document.activeElement !== this.dom.enemyName) {
+      this.dom.enemyName.value = enemy.name;
+    }
+    if (this.dom.enemyType && document.activeElement !== this.dom.enemyType) {
+      this.dom.enemyType.value = enemy.type;
+    }
+    const fields = [
+      [this.dom.enemyHealth, enemy.health],
+      [this.dom.enemySpeed, enemy.speed],
+      [this.dom.enemyDamage, enemy.damage],
+      [this.dom.enemyRange, enemy.attackRange],
+      [this.dom.enemyCooldown, enemy.attackCooldown],
+      [this.dom.enemyRadius, enemy.radius],
+      [this.dom.enemyHeight, enemy.height],
+    ];
+    for (const [input, value] of fields) {
+      if (input && document.activeElement !== input) {
+        input.value = String(Math.round(value * 100) / 100);
+      }
+    }
+  }
+
+  deleteSelectedEnemy() {
+    const enemy = this.getSelectedEnemy();
+    if (!enemy) return;
+    this.level.removeEnemyById(enemy.id);
+    this.selectedEnemyId = null;
+    this.refreshInspector();
+    this.markEnemyModified('ВРАГ УДАЛЁН', 'enemy-delete');
+    this.setStatus('ВРАГ УДАЛЁН');
   }
 
   selectSector(sectorId, additive = false) {
@@ -370,6 +501,7 @@ export class LevelEditor {
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
       this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     }
     this.selectedPolyhedra.clear();
     this.selectedSolidPoints.clear();
@@ -402,6 +534,7 @@ export class LevelEditor {
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
       this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     }
     this.selectedSolidPoints.set(this.solidPointKey(point), point);
     this.syncSelectionSnapshot();
@@ -415,6 +548,7 @@ export class LevelEditor {
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
       this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     }
     if (sectorEntries.length > 0 || solidEntries.length > 0) this.selectedSectors.clear();
     for (const entry of sectorEntries) {
@@ -446,6 +580,7 @@ export class LevelEditor {
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
       this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     }
     this.selectedPolyhedra.add(this.polyhedronKey(sectorId, polyhedronId));
     this.selectedSolidPoints.clear();
@@ -459,6 +594,7 @@ export class LevelEditor {
     this.selectedPolyhedra.clear();
     this.selectedSolidPoints.clear();
     this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     if (this.selectedVertices.has(key)) {
       this.selectedVertices.delete(key);
     } else {
@@ -475,6 +611,7 @@ export class LevelEditor {
       this.selectedSectors.clear();
       this.selectedPolyhedra.clear();
       this.selectedEmitterId = null;
+    this.selectedEnemyId = null;
     }
     if (entries.length > 0) this.selectedSectors.clear();
     for (const entry of entries) {
@@ -677,6 +814,23 @@ export class LevelEditor {
     }
     this.dom.emitterSound?.addEventListener('change', () => this.applyEmitterFields());
     this.dom.emitterDelete?.addEventListener('click', () => this.deleteSelectedEmitter());
+
+    this.dom.enemyTool?.addEventListener('click', () => this.setTool('enemy'));
+    this.populateEnemyTypes();
+    for (const input of [
+      this.dom.enemyName,
+      this.dom.enemyHealth,
+      this.dom.enemySpeed,
+      this.dom.enemyDamage,
+      this.dom.enemyRange,
+      this.dom.enemyCooldown,
+      this.dom.enemyRadius,
+      this.dom.enemyHeight,
+    ]) {
+      input?.addEventListener('change', () => this.applyEnemyFields());
+    }
+    this.dom.enemyType?.addEventListener('change', () => this.applyEnemyFields());
+    this.dom.enemyDelete?.addEventListener('click', () => this.deleteSelectedEnemy());
   }
 
   populateEmitterSounds() {
@@ -690,6 +844,18 @@ export class LevelEditor {
       const option = document.createElement('option');
       option.value = sound.id;
       option.textContent = sound.label || sound.id;
+      select.append(option);
+    }
+  }
+
+  populateEnemyTypes() {
+    const select = this.dom.enemyType;
+    if (!select) return;
+    select.replaceChildren();
+    for (const id of ENEMY_TYPE_IDS) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = ENEMY_TYPES[id].label;
       select.append(option);
     }
   }
@@ -1553,6 +1719,12 @@ export class LevelEditor {
         return;
       }
 
+      if (this.tool === 'enemy') {
+        const world = this.screenToWorld(point.x, point.y);
+        this.createEnemyAt(world.x, world.z);
+        return;
+      }
+
       if (this.tool === 'solid') {
         const firstScreen = this.draftSolid.length >= 3
           ? this.worldToScreen(this.draftSolid[0].x, this.draftSolid[0].z)
@@ -1641,6 +1813,25 @@ export class LevelEditor {
         return;
       }
 
+      const enemy = this.findEnemyAt(point.x, point.y);
+      if (enemy) {
+        this.selectEnemy(enemy.id);
+        const world = this.screenToWorld(point.x, point.y);
+        this.enemyDrag = {
+          id: enemy.id,
+          startWorldX: world.x,
+          startWorldZ: world.z,
+          x: enemy.x,
+          z: enemy.z,
+          y: enemy.y,
+          historyGroup: `enemy-drag:${enemy.id}`,
+        };
+        canvas.setPointerCapture(event.pointerId);
+        canvas.style.cursor = 'move';
+        this.setStatus(`ПЕРЕТАСКИВАНИЕ ВРАГА · ${enemy.name.toUpperCase()}`);
+        return;
+      }
+
       const stack = this.findSelectionStackAt(point.x, point.y);
       if (stack.solids.length > 0) {
         const target = event.shiftKey
@@ -1688,6 +1879,21 @@ export class LevelEditor {
           emitter.x = snap(this.emitterDrag.x + world.x - this.emitterDrag.startWorldX, step);
           emitter.z = snap(this.emitterDrag.z + world.z - this.emitterDrag.startWorldZ, step);
           this.refreshEmitterInspector();
+        }
+        return;
+      }
+
+      if (this.enemyDrag) {
+        const enemy = this.level.getEnemyById(this.enemyDrag.id);
+        if (enemy) {
+          const world = this.screenToWorld(point.x, point.y);
+          const step = event.altKey ? SNAP_STEP / 8 : SNAP_STEP;
+          enemy.x = snap(this.enemyDrag.x + world.x - this.enemyDrag.startWorldX, step);
+          enemy.z = snap(this.enemyDrag.z + world.z - this.enemyDrag.startWorldZ, step);
+          const sectorIndex = this.level.findSectorIndexAt(enemy.x, enemy.z);
+          const sector = this.level.sectors[sectorIndex];
+          if (sector) enemy.y = sector.floorHeight;
+          this.refreshEnemyInspector();
         }
         return;
       }
@@ -1778,7 +1984,7 @@ export class LevelEditor {
       this.hover = this.findHover(point.x, point.y);
       this.canvas.style.cursor = this.hover?.kind === 'point'
         ? 'move'
-        : (this.findEmitterAt(point.x, point.y)
+        : (this.findEmitterAt(point.x, point.y) || this.findEnemyAt(point.x, point.y)
           ? 'pointer'
           : (this.hover?.kind === 'poly' ? 'pointer' : 'crosshair'));
     });
@@ -1795,6 +2001,13 @@ export class LevelEditor {
         this.emitterDrag = null;
         this.canvas.style.cursor = 'crosshair';
         this.markEmitterModified('ИЗЛУЧАТЕЛЬ ПЕРЕМЕЩЁН', historyGroup);
+        return;
+      }
+      if (this.enemyDrag) {
+        const historyGroup = this.enemyDrag.historyGroup;
+        this.enemyDrag = null;
+        this.canvas.style.cursor = 'crosshair';
+        this.markEnemyModified('ВРАГ ПЕРЕМЕЩЁН', historyGroup);
         return;
       }
       if (this.bodyDrag) {
@@ -1848,6 +2061,7 @@ export class LevelEditor {
       this.panDrag = null;
       this.bodyDrag = null;
       this.emitterDrag = null;
+      this.enemyDrag = null;
       this.drag = null;
       this.marquee = null;
       this.canvas.style.cursor = 'crosshair';
@@ -2150,6 +2364,7 @@ export class LevelEditor {
     this.dom.profileTool?.classList.toggle('is-active', tool === 'profile');
     this.dom.addProfile?.classList.toggle('is-active', tool === 'profile');
     this.dom.emitterTool?.classList.toggle('is-active', tool === 'emitter');
+    this.dom.enemyTool?.classList.toggle('is-active', tool === 'enemy');
     this.dom.addPrism?.classList.remove('is-active');
     this.dom.addPyramidUp?.classList.remove('is-active');
     this.dom.addPyramidDown?.classList.remove('is-active');
@@ -2161,13 +2376,16 @@ export class LevelEditor {
     this.marquee = null;
     this.drag = null;
     this.emitterDrag = null;
+    this.enemyDrag = null;
     this.setStatus(tool === 'polygon'
       ? 'КЛИКАМИ ЗАДАЙТЕ ВЕРШИНЫ · ENTER — ЗАВЕРШИТЬ'
       : tool === 'profile'
         ? 'ПРОФИЛЬ: ТОРЕЦ ×2, ЗАТЕМ АНТИТОРЕЦ ×2'
         : tool === 'emitter'
           ? 'КЛИКНИТЕ В КОМНАТЕ, ЧТОБЫ ПОСТАВИТЬ ИЗЛУЧАТЕЛЬ ЗВУКА'
-          : 'ВЫБОР И ПЕРЕТАСКИВАНИЕ УЗЛОВ');
+          : tool === 'enemy'
+            ? 'КЛИКНИТЕ В КОМНАТЕ, ЧТОБЫ ПОСТАВИТЬ ВРАГА'
+            : 'ВЫБОР И ПЕРЕТАСКИВАНИЕ УЗЛОВ');
   }
 
   handleKeyDown(event) {
@@ -2197,6 +2415,9 @@ export class LevelEditor {
       event.preventDefault();
     } else if (event.code === 'KeyL') {
       this.setTool('emitter');
+      event.preventDefault();
+    } else if (event.code === 'KeyE') {
+      this.setTool('enemy');
       event.preventDefault();
     } else if (event.code === 'KeyO') {
       this.setTool('profile');
@@ -2339,6 +2560,10 @@ export class LevelEditor {
   }
 
   deleteSelected() {
+    if (this.getSelectedEnemy()) {
+      this.deleteSelectedEnemy();
+      return;
+    }
     if (this.getSelectedEmitter()) {
       this.deleteSelectedEmitter();
       return;
@@ -2411,6 +2636,15 @@ export class LevelEditor {
   }
 
   refreshInspector(updateFields = true) {
+    if (this.getSelectedEnemy()) {
+      this.dom.empty.style.display = 'none';
+      this.dom.fields.style.display = 'none';
+      if (this.dom.solidInspector) this.dom.solidInspector.style.display = 'none';
+      this.refreshEmitterInspector();
+      this.refreshEnemyInspector();
+      return;
+    }
+    this.refreshEnemyInspector();
     if (this.getSelectedEmitter()) {
       this.dom.empty.style.display = 'none';
       this.dom.fields.style.display = 'none';
@@ -2476,6 +2710,18 @@ export class LevelEditor {
       topology: false,
       structure: false,
       reason: 'emitter',
+      historyGroup: historyGroup || message,
+    });
+    this.setStatus(message, true);
+  }
+
+  /** Enemy spawns are level entities too; geometry does not change. */
+  markEnemyModified(message, historyGroup = null) {
+    this._dirty = true;
+    this.onChanged({
+      topology: false,
+      structure: false,
+      reason: 'enemy',
       historyGroup: historyGroup || message,
     });
     this.setStatus(message, true);
@@ -2589,6 +2835,21 @@ export class LevelEditor {
       const distance = Math.hypot(screen.x - screenX, screen.y - screenY);
       if (distance < bestDistance) {
         best = emitter;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
+
+  /** Enemy markers are circles on the plan with the same pixel hit radius. */
+  findEnemyAt(screenX, screenY, radius = 13) {
+    let best = null;
+    let bestDistance = radius;
+    for (const enemy of this.level.enemies) {
+      const screen = this.worldToScreen(enemy.x, enemy.z);
+      const distance = Math.hypot(screen.x - screenX, screen.y - screenY);
+      if (distance < bestDistance) {
+        best = enemy;
         bestDistance = distance;
       }
     }
@@ -2982,6 +3243,7 @@ export class LevelEditor {
 
     this.drawPolyhedra(ctx);
     this.drawEmitters(ctx);
+    this.drawEnemies(ctx);
     this.drawNodes(ctx, selectedIds);
     this.drawSectorLabels(ctx);
     this.drawPlayerMarker(ctx);
@@ -3343,6 +3605,54 @@ export class LevelEditor {
           `${emitter.name} · Y ${emitter.y.toFixed(2)} · ${Math.round(emitter.volume)}% · ${emitter.distance.toFixed(1)} м`,
           screen.x + size / 2 + 6,
           screen.y - 12,
+        );
+      }
+    }
+    ctx.restore();
+  }
+
+  drawEnemies(ctx) {
+    if (!this.level.enemies.length) return;
+    ctx.save();
+    ctx.font = '9px "Cascadia Mono", Consolas, monospace';
+    ctx.textBaseline = 'middle';
+    for (const enemy of this.level.enemies) {
+      const screen = this.worldToScreen(enemy.x, enemy.z);
+      if (screen.x < -40 || screen.x > this.width + 40
+        || screen.y < -40 || screen.y > this.height + 40) continue;
+      const selected = enemy.id === this.selectedEnemyId;
+      const type = ENEMY_TYPES[enemy.type] || ENEMY_TYPES.sentry;
+      const color = `rgb(${Math.round(type.color[0] * 255)}, ${Math.round(type.color[1] * 255)}, ${Math.round(type.color[2] * 255)})`;
+      const radius = selected ? 11 : 9;
+      ctx.save();
+      if (selected) {
+        ctx.shadowColor = 'rgba(255, 120, 80, 0.9)';
+        ctx.shadowBlur = 14;
+      }
+      ctx.beginPath();
+      ctx.arc(screen.x, screen.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = selected ? 'rgba(255, 176, 120, 0.95)' : color;
+      ctx.fill();
+      ctx.lineWidth = selected ? 2 : 1.2;
+      ctx.strokeStyle = selected ? '#ffe0c0' : '#4a1610';
+      ctx.stroke();
+      ctx.restore();
+
+      const forwardX = Math.sin(enemy.yaw);
+      const forwardZ = -Math.cos(enemy.yaw);
+      ctx.beginPath();
+      ctx.moveTo(screen.x + forwardX * radius, screen.y + forwardZ * radius);
+      ctx.lineTo(screen.x + forwardX * (radius + 9), screen.y + forwardZ * (radius + 9));
+      ctx.strokeStyle = selected ? '#ffe0c0' : color;
+      ctx.lineWidth = selected ? 2 : 1.4;
+      ctx.stroke();
+
+      if (selected) {
+        ctx.fillStyle = '#ffd8bf';
+        ctx.fillText(
+          `${enemy.name} · ${type.label.toUpperCase()} · HP ${Math.round(enemy.health)}`,
+          screen.x + radius + 7,
+          screen.y - 13,
         );
       }
     }

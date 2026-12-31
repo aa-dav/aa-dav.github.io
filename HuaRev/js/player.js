@@ -68,6 +68,11 @@ export class PlayerController {
     this.water = false;
     this.stepDistance = 0;
     this.wasGrounded = true;
+    this.maxHealth = 100;
+    this.health = this.maxHealth;
+    this.hurtTimer = 0;
+    this.invulnerable = 0;
+    this.dead = false;
     this.spawnFromLevel();
   }
 
@@ -178,12 +183,53 @@ export class PlayerController {
     this.syncCamera();
   }
 
+  /**
+   * Applies enemy damage. A short invulnerability window stops several enemies
+   * from draining the whole bar in the same frame. Returns true on death.
+   */
+  takeDamage(amount) {
+    if (this.dead) return false;
+    const damage = clamp(Number(amount) || 0, 0, 10000);
+    if (damage <= 0 || this.invulnerable > 0) return false;
+    this.health = Math.max(0, this.health - damage);
+    this.hurtTimer = 0.5;
+    this.invulnerable = 0.24;
+    this.onSound?.('hurt', { volume: clamp(damage / 20, 0.45, 1) });
+    if (this.health <= 0) {
+      this.dead = true;
+      this.health = 0;
+      this.onSound?.('death', { volume: 1 });
+      return true;
+    }
+    return false;
+  }
+
+  heal(amount) {
+    const value = clamp(Number(amount) || 0, 0, 10000);
+    this.health = Math.min(this.maxHealth, this.health + value);
+    return this.health;
+  }
+
+  resetHealth() {
+    this.maxHealth = 100;
+    this.health = this.maxHealth;
+    this.hurtTimer = 0;
+    this.invulnerable = 0;
+    this.dead = false;
+  }
+
   applyMouse(dx, dy) {
     this.yaw += dx * MOUSE_SENSITIVITY;
     this.pitch = clamp(this.pitch - dy * MOUSE_SENSITIVITY, -1.52, 1.52);
   }
 
   update(dt, input) {
+    this.hurtTimer = Math.max(0, this.hurtTimer - dt);
+    this.invulnerable = Math.max(0, this.invulnerable - dt);
+    if (this.dead) {
+      this.syncCamera();
+      return;
+    }
     const mouse = input.consumeMouse();
     if (mouse.dx !== 0 || mouse.dy !== 0) this.applyMouse(mouse.dx, mouse.dy);
 

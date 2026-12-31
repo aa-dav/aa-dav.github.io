@@ -35,6 +35,20 @@
       <div id="target-info" class="hud-panel"></div>
       <div id="pointer-hint">КЛИКНИТЕ, ЧТОБЫ ЗАХВАТИТЬ МЫШЬ</div>
 
+      <div id="vitals" class="hud-panel">
+        <div class="vitals-head">
+          <span>ЗДОРОВЬЕ</span>
+          <strong id="health-value">100</strong>
+        </div>
+        <div class="health-bar"><span id="health-fill"></span></div>
+        <div id="enemy-status" class="vitals-meta">ВРАГОВ: 0 · УБИТО: 0</div>
+      </div>
+      <div id="damage-flash" aria-hidden="true"></div>
+      <div id="death-overlay" aria-hidden="true">
+        <strong>ВЫ ПОГИБЛИ</strong>
+        <span>ВОЗРОЖДЕНИЕ...</span>
+      </div>
+
       <div id="bottom-hints" class="hud-panel">
         <div><b>W A S D</b> — движение &nbsp; <b>ПРОБЕЛ</b> — прыжок &nbsp; <b>SHIFT</b> — бег</div>
         <div><b>МЫШЬ</b> — обзор &nbsp; <b>ESC</b> — освободить мышь</div>
@@ -65,6 +79,9 @@
           <button id="tool-emitter" type="button" data-tool="emitter">ИЗЛУЧАТЕЛЬ ЗВУКА <kbd>L</kbd></button>
         </div>
         <div class="tool-row">
+          <button id="tool-enemy" type="button" data-tool="enemy">ВРАГ <kbd>E</kbd></button>
+        </div>
+        <div class="tool-row">
           <button id="btn-delete-sector" class="danger" type="button">УДАЛИТЬ <kbd>DEL</kbd></button>
         </div>
         <div class="tool-row">
@@ -82,6 +99,7 @@
           <b>CTRL+C / CTRL+V</b> — копировать/вставить · <b>P</b> — игрок под курсор<br>
           <b>G</b> — группа комнат · <b style="color:#e8c65a">жёлтые грани</b> — внутри группы<br>
           <b>L</b> — излучатель звука (лиловый) · <b>PGUP/PGDN</b> — высота в 3D<br>
+          <b>E</b> — враг (красный маркер) · <b>DEL</b> — удалить выбранного<br>
           <b>NUM ENTER</b> — назад в 3D
         </div>
       </section>
@@ -272,6 +290,49 @@
           </div>
           <div class="tool-row">
             <button id="btn-delete-emitter" class="danger" type="button">УДАЛИТЬ ИЗЛУЧАТЕЛЬ</button>
+          </div>
+        </div>
+        <div id="enemy-inspector" class="enemy-inspector" style="display:none">
+          <h3>ВРАГ</h3>
+          <div id="enemy-summary" class="inspector-summary"></div>
+          <div class="field full">
+            <label for="enemy-name-input">Название</label>
+            <input id="enemy-name-input" type="text" maxlength="64" spellcheck="false">
+          </div>
+          <div class="field full">
+            <label for="enemy-type-input">Тип</label>
+            <select id="enemy-type-input"></select>
+          </div>
+          <div class="field">
+            <label for="enemy-health-input">Здоровье</label>
+            <input id="enemy-health-input" type="number" min="1" step="5" value="100">
+          </div>
+          <div class="field">
+            <label for="enemy-speed-input">Скорость, м/с</label>
+            <input id="enemy-speed-input" type="number" min="0.1" step="0.1" value="2.6">
+          </div>
+          <div class="field">
+            <label for="enemy-damage-input">Урон</label>
+            <input id="enemy-damage-input" type="number" min="0" step="1" value="9">
+          </div>
+          <div class="field">
+            <label for="enemy-range-input">Дистанция атаки</label>
+            <input id="enemy-range-input" type="number" min="0.2" step="0.1" value="1.6">
+          </div>
+          <div class="field">
+            <label for="enemy-cooldown-input">Перезарядка, с</label>
+            <input id="enemy-cooldown-input" type="number" min="0.05" step="0.05" value="1.1">
+          </div>
+          <div class="field">
+            <label for="enemy-radius-input">Радиус, м</label>
+            <input id="enemy-radius-input" type="number" min="0.1" step="0.05" value="0.36">
+          </div>
+          <div class="field">
+            <label for="enemy-height-input">Высота, м</label>
+            <input id="enemy-height-input" type="number" min="0.4" step="0.1" value="1.7">
+          </div>
+          <div class="tool-row">
+            <button id="btn-delete-enemy" class="danger" type="button">УДАЛИТЬ ВРАГА</button>
           </div>
         </div>
         <div class="inspector-actions">

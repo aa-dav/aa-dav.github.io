@@ -52,6 +52,41 @@
       "label": "Завывающий ветер",
       "loop": true,
       "gain": 0.8
+    },
+    {
+      "id": "enemy_attack",
+      "file": "enemy_attack.wav",
+      "label": "Атака врага",
+      "loop": false,
+      "gain": 0.95
+    },
+    {
+      "id": "enemy_hurt",
+      "file": "enemy_hurt.wav",
+      "label": "Ранение врага",
+      "loop": false,
+      "gain": 0.9
+    },
+    {
+      "id": "enemy_death",
+      "file": "enemy_death.wav",
+      "label": "Смерть врага",
+      "loop": false,
+      "gain": 1
+    },
+    {
+      "id": "player_hurt",
+      "file": "player_hurt.wav",
+      "label": "Ранение игрока",
+      "loop": false,
+      "gain": 1
+    },
+    {
+      "id": "player_death",
+      "file": "player_death.wav",
+      "label": "Смерть игрока",
+      "loop": false,
+      "gain": 1
     }
   ]
 }
