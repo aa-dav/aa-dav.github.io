@@ -316,7 +316,7 @@ function mkCB() {
 function mkED() {
   const arr = new Array(256).fill(EMPTY);
 
-  // документированные
+  // Документированные опкоды
   const defs = {
     0x40: ["IN B,(C)","Вводит байт из порта BC в B.","ED 40",2,12,"u","r","p","r","d","d"],
     0x41: ["OUT (C),B","Выводит B в порт BC.","ED 41",2,12,"u","u","u","u","u","u"],
@@ -379,11 +379,31 @@ function mkED() {
   };
   for (const [addr, val] of Object.entries(defs)) arr[+addr] = val;
 
-  // недокументированные рабочие (дубликаты IN/OUT (C), меняющие флаги)
-  const undocDup = [0x48, 0x49, 0x50, 0x51, 0x58, 0x59, 0x60, 0x61, 0x68, 0x69, 0x70, 0x71, 0x78, 0x79];
-  // они уже покрыты выше как документированные, кроме 70/71
+  // --- Недокументированные рабочие опкоды ---
+  // NEG-дубликаты
+  for (const a of [0x4C, 0x54, 0x5C, 0x64, 0x6C, 0x74, 0x7C])
+    arr[a] = ["NEG (недок.)","Дубликат NEG (0 - A). (недокументировано)","ED " + a.toString(16).toUpperCase().padStart(2,'0'),2,8,"d","s","o","d","d","d", true];
+
+  // RETN-дубликаты (включая 5D/6D/7D, которые ведут себя как RETN, хотя 4D — RETI)
+  for (const a of [0x55, 0x65, 0x75])
+    arr[a] = ["RETN (недок.)","Дубликат RETN. (недокументировано)","ED " + a.toString(16).toUpperCase().padStart(2,'0'),2,14,"u","u","u","u","u","u", true];
+  for (const a of [0x5D, 0x6D, 0x7D])
+    arr[a] = ["RETN (недок.)","Фактически ведёт себя как RETN. (недокументировано)","ED " + a.toString(16).toUpperCase().padStart(2,'0'),2,14,"u","u","u","u","u","u", true];
+
+  // IM-дубликаты
+  arr[0x66] = ["IM 0 (недок.)","Дубликат IM 0. (недокументировано)","ED 66",2,8,"u","u","u","u","u","u", true];
+  arr[0x76] = ["IM 1 (недок.)","Дубликат IM 1. (недокументировано)","ED 76",2,8,"u","u","u","u","u","u", true];
+  arr[0x7E] = ["IM 2 (недок.)","Дубликат IM 2. (недокументировано)","ED 7E",2,8,"u","u","u","u","u","u", true];
+  arr[0x4E] = ["IM ? (недок.)","Недокументированный режим прерываний (IM 0 или IM 1).","ED 4E",2,8,"u","u","u","u","u","u", true];
+  arr[0x6E] = ["IM ? (недок.)","Недокументированный режим прерываний (IM 0 или IM 1).","ED 6E",2,8,"u","u","u","u","u","u", true];
+
+  // NOP-подобные недокументированные
+  arr[0x77] = ["NOP (недок.)","Недокументированный NOP.","ED 77",2,8,"u","u","u","u","u","u", true];
+  arr[0x7F] = ["NOP (недок.)","Недокументированный NOP.","ED 7F",2,8,"u","u","u","u","u","u", true];
+
+  // IN F,(C) и OUT (C),0 — уже были, оставляем
   arr[0x70] = ["IN F,(C)","Вводит байт из порта BC, устанавливает флаги. (недокументировано)","ED 70",2,12,"u","r","p","r","d","d", true];
-  arr[0x71] = ["OUT (C),0","Выводит 0 в порт BC. (недокументировано)","ED 71",2,12,"u","u","u","u","u","u", true];
+  arr[0x71] = ["OUT (C),0","Выводит 0 (NMOS) или 0xFF (CMOS) в порт BC. (недокументировано)","ED 71",2,12,"u","u","u","u","u","u", true];
 
   return arr;
 }
@@ -398,11 +418,43 @@ function mkIX(isIY) {
   const pfxByte = isIY ? 'FD' : 'DD';
   const hReg = pfx + 'H', lReg = pfx + 'L';
 
+  // Мнемоника с заменой HL→IX, H→IXH, L→IXL, (HL)→(IX+d)
   const repl = (s) => s
     .replace(/\(HL\)/g, `(${pfx}+d)`)
     .replace(/\bHL\b/g, pfx)
     .replace(/\bH\b/g, hReg)
     .replace(/\bL\b/g, lReg);
+
+  // Документированные DD/FD-опкоды (по Sean Young / clrhome.org)
+  // Всё остальное, что не пусто, — недокументировано.
+  const documented = new Set([
+    0x09, // ADD IX,BC
+    0x19, // ADD IX,DE
+    0x21, // LD IX,nn
+    0x22, // LD (nn),IX
+    0x23, // INC IX
+    0x29, // ADD IX,IX
+    0x2A, // LD IX,(nn)
+    0x2B, // DEC IX
+    0x34, // INC (IX+d)
+    0x35, // DEC (IX+d)
+    0x36, // LD (IX+d),n
+    0x39, // ADD IX,SP
+    0x46, // LD B,(IX+d)
+    0x4E, // LD C,(IX+d)
+    0x56, // LD D,(IX+d)
+    0x5E, // LD E,(IX+d)
+    0x66, // LD H,(IX+d)   — документировано, но H здесь = H, не IXH
+    0x6E, // LD L,(IX+d)   — документировано
+    0x70, 0x71, 0x72, 0x73, 0x74, 0x75, 0x77, // LD (IX+d),r
+    0x7E, // LD A,(IX+d)
+    0x86, 0x8E, 0x96, 0x9E, 0xA6, 0xAE, 0xB6, 0xBE, // ALU с (IX+d)
+    0xCB, // префикс DDCB
+    0xE1, // POP IX
+    0xE3, // EX (SP),IX
+    0xE5, // PUSH IX
+    0xF9  // LD SP,IX
+  ]);
 
   for (let i = 0; i < 256; i++) {
     const d = base[i];
@@ -412,12 +464,13 @@ function mkIX(isIY) {
     const code = `${pfxByte} ${d[2]}`;
     const bytes = d[3] + 1;
     const cyc = d[4] + 4;
-    const undoc = /IXH|IXL|IYH|IYL/.test(mnem);
-    // БЕЗ приписки [IX]/[IY] в начале мнемоники
+    // Недокументировано всё, что не входит в documented
+    const undoc = !documented.has(i);
     arr.push([mnem, desc, code, bytes, cyc, d[5],d[6],d[7],d[8],d[9],d[10], undoc]);
   }
-  const cbPos = 0xCB;
-  arr[cbPos] = [`PREFIX ${pfx}CB`, `Префикс ${pfx}CB (${pfx}+d).`, `${pfxByte} CB`, 2, 8, "u","u","u","u","u","u"];
+
+  // Специальные позиции
+  arr[0xCB] = [`PREFIX ${pfx}CB`, `Префикс ${pfx}CB (${pfx}+d).`, `${pfxByte} CB`, 2, 8, "u","u","u","u","u","u"];
   arr[0xDD] = [`PREFIX DD`, `Префикс DD (недокументировано).`, `${pfxByte} DD`, 2, 8, "u","u","u","u","u","u", true];
   arr[0xFD] = [`PREFIX FD`, `Префикс FD (недокументировано).`, `${pfxByte} FD`, 2, 8, "u","u","u","u","u","u", true];
   arr[0xED] = [`PREFIX ED`, `Префикс ED (недокументировано).`, `${pfxByte} ED`, 2, 8, "u","u","u","u","u","u", true];
