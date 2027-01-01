@@ -30,6 +30,9 @@
     display: none;
   }
   .tooltip.visible { display: block; }
+	td.cat-data { background: #fff8cc; }  /* пересылка данных */
+	td.cat-alu  { background: #d6ecff; }  /* ALU */
+	td.cat-flow { background: #d6f5d6; }  /* управление потоком */
 </style>
 </head>
 <body>
@@ -76,6 +79,27 @@
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
 // ---------------------------------------------------------------------------
+
+function categoryOf(mnem) {
+  const m = mnem.toUpperCase().replace(/^\[(IX|IY)\]\s*/, '').trim();
+
+  // Управление потоком
+  if (/^(JP|JR|CALL|RET|RETI|RETN|RST|DJNZ|HALT)\b/.test(m)) return 'flow';
+
+  // ALU
+  if (/^(ADD|ADC|SUB|SBC|AND|XOR|OR|CP|INC|DEC|NEG|DAA|CPL|SCF|CCF|RRD|RLD)\b/.test(m)) return 'alu';
+  if (/^(RLCA|RRCA|RLA|RRA|RLC|RRC|RL|RR|SLA|SRA|SLL|SRL|BIT|RES|SET)\b/.test(m)) return 'alu';
+
+  // Пересылка данных
+  if (/^(LD|PUSH|POP|EX|EXX|IN|OUT)\b/.test(m)) return 'data';
+  if (/^(LDI|LDD|LDIR|LDDR|INI|IND|INIR|INDR|OUTI|OUTD|OTIR|OTDR|CPI|CPD|CPIR|CPDR)\b/.test(m)) return 'data';
+
+  // IM, DI, EI — управление прерываниями, отнесём к flow
+  if (/^(IM|DI|EI)\b/.test(m)) return 'flow';
+
+  return null;
+}
+
 const flagRU = {
   u: 'не изменяется', r: 'сбрасывается', s: 'устанавливается',
   d: 'определяется',  o: 'обнаруживает переполнение',
@@ -558,8 +582,16 @@ function buildTable(tbodyId, data, markPrefixes) {
         td.textContent = d[0];
         td.dataset.idx = idx;
         td.dataset.tbody = tbodyId;
-        if (d[11]) td.classList.add('undoc');
-        if (markPrefixes && /^PREFIX/.test(d[0])) td.classList.add('prefix');
+
+        // приоритет: undoc > prefix > категория
+        if (d[11]) {
+          td.classList.add('undoc');
+        } else if (markPrefixes && /^PREFIX/.test(d[0])) {
+          td.classList.add('prefix');
+        } else {
+          const cat = categoryOf(d[0]);
+          if (cat) td.classList.add('cat-' + cat);
+        }
       }
       tr.appendChild(td);
       idx++;
